@@ -2,7 +2,7 @@ CREATE SEQUENCE IF NOT EXISTS call_center.cc_user_notification_id_seq;
 
 CREATE TABLE IF NOT EXISTS call_center.cc_user_notification
 (
-    id         bigint                                 NOT NULL,
+    id         bigint DEFAULT nextval('call_center.cc_user_notification_id_seq'::regclass) NOT NULL,
     domain_id  bigint                                 NOT NULL,
     user_id    bigint                                 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
