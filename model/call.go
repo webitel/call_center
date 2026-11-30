@@ -244,6 +244,7 @@ type CallActionBridge struct {
 
 type CallActionHangup struct {
 	CallAction
+
 	Cause               string         `json:"cause"`
 	SipCode             *int           `json:"sip"`
 	OriginSuccess       *bool          `json:"originate_success"`
@@ -254,6 +255,7 @@ type CallActionHangup struct {
 	TransferFromAttempt *int64         `json:"transfer_from_attempt,string"`
 	TransferToAttempt   *int64         `json:"transfer_to_attempt,string"`
 	Variables           map[string]any `json:"payload"`
+	AmdAiResult         string         `json:"amd_ai_result"`
 }
 
 type CallNoAnswer struct {
@@ -265,6 +267,10 @@ type CallNoAnswer struct {
 type AmdAiResult struct {
 	Result string `json:"ai_result"`
 	Error  string `json:"ai_error"`
+}
+
+func (r AmdAiResult) IsEmpty() bool {
+	return r.Error == "" && r.Result == ""
 }
 
 type CallActionAMD struct {
