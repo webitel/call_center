@@ -401,6 +401,10 @@ func (call *CallImpl) setHangup(e *model.CallActionHangup) {
 
 		call.variables = e.Variables
 
+		if call.amdAiResult.IsEmpty() && e.AmdAiResult != "" {
+			call.amdAiResult.Result = e.AmdAiResult
+		}
+
 		close(call.hangupCh)
 		call.Unlock()
 
