@@ -34,7 +34,6 @@ func (api *member) EmailJoinToQueue(ctx context.Context, in *cc.EmailJoinToQueue
 	return &cc.EmailJoinToQueueResponse{
 		AttemptId: res.AttemptId,
 		QueueId:   res.QueueId,
-		Result:    emailJoinResult(res.Result),
 	}, nil
 }
 
@@ -67,17 +66,4 @@ func (e *emailJoinError) Error() string {
 
 func (e *emailJoinError) GRPCStatus() *status.Status {
 	return status.New(e.code, e.message)
-}
-
-func emailJoinResult(result string) cc.EmailJoinToQueueResponse_Result {
-	switch result {
-	case model.EmailJoinCreated:
-		return cc.EmailJoinToQueueResponse_RESULT_CREATED
-	case model.EmailJoinAlreadyActive:
-		return cc.EmailJoinToQueueResponse_RESULT_ALREADY_ACTIVE
-	case model.EmailJoinReplayed:
-		return cc.EmailJoinToQueueResponse_RESULT_REPLAYED
-	default:
-		return cc.EmailJoinToQueueResponse_RESULT_UNSPECIFIED
-	}
 }
