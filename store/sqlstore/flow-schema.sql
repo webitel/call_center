@@ -820,7 +820,7 @@ CREATE TABLE flow.email_event (
     thread_id bigint NOT NULL,
     message_id bigint NOT NULL,
     flow_id bigint,
-    payload jsonb NOT NULL,
+    payload jsonb,
     state text DEFAULT 'pending'::text NOT NULL,
     attempts integer DEFAULT 0 NOT NULL,
     next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1453,6 +1453,13 @@ CREATE INDEX calendar_updated_by_index ON flow.calendar USING btree (updated_by)
 --
 
 CREATE INDEX email_event_accepted_idx ON flow.email_event USING btree (accepted_at, event_id) WHERE (state = 'accepted'::text);
+
+
+--
+-- Name: email_event_failed_idx; Type: INDEX; Schema: flow; Owner: -
+--
+
+CREATE INDEX email_event_failed_idx ON flow.email_event USING btree (updated_at, event_id) WHERE (state = 'failed'::text);
 
 
 --

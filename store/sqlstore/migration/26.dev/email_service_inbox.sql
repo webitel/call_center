@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS flow.email_event
     thread_id       bigint NOT NULL,
     message_id      bigint NOT NULL,
     flow_id         bigint,
-    payload         jsonb NOT NULL,
+    -- Cleared on acceptance: only event_id is needed for deduplication.
+    payload         jsonb,
 
     state           text NOT NULL DEFAULT 'pending',
     -- Counts failed Flow launches; recovering a lease does not spend one.
@@ -63,3 +64,8 @@ CREATE INDEX IF NOT EXISTS email_event_lease_idx
 CREATE INDEX IF NOT EXISTS email_event_accepted_idx
     ON flow.email_event (accepted_at, event_id)
     WHERE state = 'accepted';
+
+-- Cleanup of failed rows after the retention period.
+CREATE INDEX IF NOT EXISTS email_event_failed_idx
+    ON flow.email_event (updated_at, event_id)
+    WHERE state = 'failed';
