@@ -845,6 +845,7 @@ CREATE TABLE flow.email_event (
     route_sticky_agent_id integer,
     route_extra_email_count boolean,
     route_from_address text,
+    accepted_by text,
     CONSTRAINT email_event_accepted_complete CHECK (((state = 'accepted'::text) = (accepted_at IS NOT NULL))),
     CONSTRAINT email_event_attempts_valid CHECK ((attempts >= 0)),
     CONSTRAINT email_event_failed_has_error CHECK (((state <> 'failed'::text) OR (last_error IS NOT NULL))),
