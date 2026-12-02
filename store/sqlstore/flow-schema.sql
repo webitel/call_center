@@ -830,6 +830,7 @@ CREATE TABLE flow.email_event (
     last_error text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_by text,
     CONSTRAINT email_event_accepted_complete CHECK (((state = 'accepted'::text) = (accepted_at IS NOT NULL))),
     CONSTRAINT email_event_attempts_valid CHECK ((attempts >= 0)),
     CONSTRAINT email_event_failed_has_error CHECK (((state <> 'failed'::text) OR (last_error IS NOT NULL))),
