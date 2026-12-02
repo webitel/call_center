@@ -769,9 +769,13 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION USING ERRCODE = 'EMQNF', MESSAGE = format('email join: queue %s not found', _queue_id);
     END IF;
-    IF _queue.type <> 11 OR NOT _queue.enabled THEN
-        RAISE EXCEPTION USING ERRCODE = 'EMQFP',
-            MESSAGE = format('email join: queue %s is disabled or not an inbound email queue', _queue_id);
+    IF _queue.type <> 11 THEN
+        RAISE EXCEPTION USING ERRCODE = 'EMQTP',
+            MESSAGE = format('email join: queue %s is not an inbound email queue', _queue_id);
+    END IF;
+    IF NOT _queue.enabled THEN
+        RAISE EXCEPTION USING ERRCODE = 'EMQDS',
+            MESSAGE = format('email join: queue %s is disabled', _queue_id);
     END IF;
 
     -- Presence and available base/Extra capacity are checked by the allocator.

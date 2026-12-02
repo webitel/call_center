@@ -12,25 +12,14 @@ import (
 )
 
 func TestEmailJoinStatus(t *testing.T) {
-	cases := map[int]codes.Code{
-		http.StatusBadRequest:          codes.InvalidArgument,
-		http.StatusNotFound:            codes.NotFound,
-		http.StatusPreconditionFailed:  codes.FailedPrecondition,
-		http.StatusConflict:            codes.AlreadyExists,
-		http.StatusServiceUnavailable:  codes.Unavailable,
-		http.StatusInternalServerError: codes.Internal,
-	}
-	for httpCode, want := range cases {
-		err := newEmailJoinError(context.Background(), model.EmailJoin{}, model.NewAppError("t", "t.id", nil, "", httpCode))
-		if got := status.Code(err); got != want {
-			t.Errorf("http %d: got %s, want %s", httpCode, got, want)
-		}
+	appErr := model.NewAppError("t", "t.id", nil, "", http.StatusPreconditionFailed)
+	if err := emailJoinError(context.Background(), appErr); err != appErr {
+		t.Errorf("got %v, want the AppError for the interceptor", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := newEmailJoinError(ctx, model.EmailJoin{}, model.NewAppError("t", "t.id", nil, "", http.StatusServiceUnavailable))
-	if got := status.Code(err); got != codes.Canceled {
+	if got := status.Code(emailJoinError(ctx, appErr)); got != codes.Canceled {
 		t.Errorf("canceled context: got %s", got)
 	}
 }
