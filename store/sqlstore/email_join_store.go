@@ -19,7 +19,9 @@ import (
 // SQLSTATE codes raised by cc_email_join_to_queue.
 const (
 	emailJoinQueueNotFound     = pq.ErrorCode("EMQNF")
-	emailJoinQueuePrecondition = pq.ErrorCode("EMQFP")
+	emailJoinQueueType         = pq.ErrorCode("EMQTP")
+	emailJoinQueueDisabled     = pq.ErrorCode("EMQDS")
+	emailJoinQueuePrecondition = pq.ErrorCode("EMQFP") // raised by the function before the split
 	emailJoinEventConflict     = pq.ErrorCode("EMKEY")
 	emailJoinPriorityInvalid   = pq.ErrorCode("EMPRI")
 )
@@ -64,6 +66,10 @@ func emailJoinError(err error) (string, int) {
 			return model.EmailJoinInvalidPriority, http.StatusBadRequest
 		case pqErr.Code == emailJoinQueueNotFound:
 			return prefix + "queue_not_found", http.StatusNotFound
+		case pqErr.Code == emailJoinQueueType:
+			return prefix + "queue_type", http.StatusPreconditionFailed
+		case pqErr.Code == emailJoinQueueDisabled:
+			return prefix + "queue_disabled", http.StatusPreconditionFailed
 		case pqErr.Code == emailJoinQueuePrecondition:
 			return prefix + "queue_precondition", http.StatusPreconditionFailed
 		case pqErr.Code == emailJoinEventConflict:

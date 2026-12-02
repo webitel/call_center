@@ -94,8 +94,8 @@ CREATE TABLE IF NOT EXISTS call_center.cc_email_join
 );
 
 -- Joins an email-service Thread to an Inbound Email Queue once per event.
--- Errors: EMQNF queue not found in the domain, EMQFP queue disabled or not
--- Inbound Email, EMKEY event already used for another Thread or domain.
+-- Errors: EMQNF queue not found in the domain, EMQTP queue not Inbound Email,
+-- EMQDS queue disabled, EMKEY event already used for another Thread or domain.
 CREATE OR REPLACE FUNCTION call_center.cc_email_join_to_queue(_event_id uuid, _domain_id bigint, _thread_id bigint, _queue_id integer)
     RETURNS TABLE (join_result text, join_attempt_id bigint, join_queue_id integer, join_requested_queue_id integer)
     LANGUAGE plpgsql
@@ -134,9 +134,13 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION USING ERRCODE = 'EMQNF', MESSAGE = format('email join: queue %s not found', _queue_id);
     END IF;
-    IF _queue.type <> 11 OR NOT _queue.enabled THEN
-        RAISE EXCEPTION USING ERRCODE = 'EMQFP',
-            MESSAGE = format('email join: queue %s is disabled or not an inbound email queue', _queue_id);
+    IF _queue.type <> 11 THEN
+        RAISE EXCEPTION USING ERRCODE = 'EMQTP',
+            MESSAGE = format('email join: queue %s is not an inbound email queue', _queue_id);
+    END IF;
+    IF NOT _queue.enabled THEN
+        RAISE EXCEPTION USING ERRCODE = 'EMQDS',
+            MESSAGE = format('email join: queue %s is disabled', _queue_id);
     END IF;
 
     -- Retries only when the conflicting attempt left before it could be read.
