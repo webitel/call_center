@@ -9,7 +9,7 @@ public `cc_email_distribute(integer, interval)` signature and four result column
 remain compatible; see [How emails are assigned](#how-emails-are-assigned) and the
 [SQL contract](docs/email-shared-distributor-contract.md).
 
-Apply shared prepare, validate and runtime from this EM-23 branch with the
+Apply shared prepare and runtime from this EM-23 branch with the
 matching `cc_sql` 1.5 interface before
 `email_attempt_lifecycle.sql`. Lifecycle adds version/outbox, Strategy metric
 hooks and last-released-agent fallback without reinstalling the shared objects.
@@ -103,11 +103,9 @@ used by the SQL-store mapping for invalid arguments; no new error ID is added.
 The address is trimmed and lowercased, and an unusable address produces no
 `destination.number` lookup key. The Thread ID remains in `destination.thread_id`.
 
-`cc_email_join` stores the initial routing parameters and result. A valid replay,
-even with changed routing parameters or a now-unavailable agent, returns the
-stored result without updating the attempt. Reusing an event for another domain
-or Thread is still an error. A different event for an already active Thread
-returns that attempt without changing its routing. Sticky candidates must match
+A join for an already active Thread returns that attempt without changing its
+routing; joins are not journaled by event, so a repeat after the attempt ended
+creates a new one. Sticky candidates must match
 the domain, team, enabled skills and allowed Email channel; limits and online
 presence are separate allocator checks, not permanent eligibility conditions.
 
@@ -457,5 +455,4 @@ the complete compatible release and approved verification.
 `cc_member_attempt` is an unlogged table. A restart of `call_center` keeps the
 attempts, but a crash or failover of PostgreSQL loses them, together with the
 `waiting`, assigned and postponed emails and their deadlines. The logged
-`cc_email_join`, `cc_email_wakeup` and `cc_email_attempt_outbox` still refer to
-the lost attempts.
+`cc_email_wakeup` and `cc_email_attempt_outbox` still refer to the lost attempts.

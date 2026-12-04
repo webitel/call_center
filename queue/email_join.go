@@ -27,17 +27,10 @@ func (qm *Manager) DistributeEmailToQueue(ctx context.Context, in model.EmailJoi
 		return nil, err
 	}
 
-	log = log.With(
+	log.Info("email joined to queue",
 		wlog.Int("queue_id", int(res.QueueId)),
 		wlog.Int64("attempt_id", res.AttemptId),
-		wlog.String("result", res.Result),
 	)
-	if res.ReplayedWithAnotherQueue(in.QueueId) {
-		log.Warn("email join replayed with another queue; the result of the first call is returned",
-			wlog.Int("first_requested_queue_id", int(res.RequestedQueueId)))
-	} else {
-		log.Info("email joined to queue")
-	}
 
 	return res, nil
 }

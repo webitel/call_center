@@ -36,9 +36,8 @@ Order for an existing EM-21 database, using the files from this EM-23 release:
 | 1 | Install `cc_sql` 1.5: binary, control file, version SQL | Every PostgreSQL server of the database; see atomic replacement below |
 | 2 | `ALTER EXTENSION cc_sql UPDATE TO '1.5'` | In a fresh connection; registers `cc_sys_distribute_email` |
 | 3 | `email_shared_distributor_prepare.sql` | Own transaction |
-| 4 | `email_shared_distributor_validate.sql` | After step 3 commits, outside a transaction |
-| 5 | `email_shared_distributor_runtime.sql` | Last; own transaction |
-| 6 | Deploy `call_center`, then `flow_manager` | Older SQL and services reject priority above 100 |
+| 4 | `email_shared_distributor_runtime.sql` | Last; own transaction |
+| 5 | Deploy `call_center`, then `flow_manager` | Older SQL and services reject priority above 100 |
 
 - Before step 1 stop Email writers on all nodes and keep `email_distribution`
   off. The starting schema must contain the release generic SQL and the EM-21
@@ -148,13 +147,12 @@ Do not change Call/Chat/IM configuration or data for this upgrade.
    writers on every node. An unreleased stage number alone is not evidence.
 2. Finish and archive old test Email attempts. Alternatively, separately approve
    a cleanup of an explicitly identified isolated test set, accounting for
-   `cc_email_join`, Inbox/wake-up, outbox and the Email projection. Deleting only
-   attempts would leave invalid replay results. This migration deletes nothing.
+   Inbox/wake-up, outbox and the Email projection. This migration deletes nothing.
 3. Confirm there are no rows with `channel = 'email'` in
    `call_center.cc_member_attempt`, including `leaving` rows awaiting history.
    On its first application, the migration refuses such rows before adding the
-   slot-type column. Existing join journal and finished history rows are retained;
-   neither is rewritten into a new attempt. History without an address does not
+   slot-type column. Finished history rows are retained and are not
+   rewritten into a new attempt. History without an address does not
    participate in the later address lookup.
 4. Back up the database and record deployed service/schema versions. Do not run
    this EM-21 baseline script over a database already using locally implemented
@@ -191,7 +189,7 @@ psql -v ON_ERROR_STOP=1 -f store/sqlstore/migration/26.dev/email_routing_validat
 Each `VALIDATE CONSTRAINT` runs in its own transaction with a
 `SHARE UPDATE EXCLUSIVE` lock, allowing ordinary reads and writes. The script
 does not alter or scan `cc_member_attempt_history`. It validates the base/Extra
-agent limits, current-attempt slot CHECK and join priority CHECK. Do not deploy
+agent limits and current-attempt slot CHECK. Do not deploy
 the new service or enable Email until both steps succeed. If validation fails,
 the committed DDL is retained: fix the cause and rerun validation. The DDL script
 does not recreate existing constraints, and already completed validations can
@@ -248,9 +246,7 @@ The update is repeatable. It does not convert `weight = 0/1`, reset agent values
 overwrite existing Email channel rows or delete data. Existing agents retain
 their limits; if the base column has not been added yet, it is added with 0 for
 existing rows before changing the default to 1 for future records. Extra defaults
-to 0. `smallint` and nonnegative checks bound the limits to 0–32767. Existing
-journal routing fields remain NULL when unknown; valid replays still return the
-original stored result. New joins record all routing parameters.
+to 0. `smallint` and nonnegative checks bound the limits to 0–32767.
 
 The four-argument SQL function is replaced, in the same transaction, by one
 eight-argument function with defaults. Old four-argument SQL calls therefore
@@ -370,10 +366,9 @@ objects or backport PG18 syntax merely to fit PG16 for the primary gate.
 PG16 is an optional extra compatibility run only if its support is separately
 required; it neither blocks 4.4 by default nor replaces the PG18.6 gate.
 Verify clean installation, original-EM-21 upgrade, rerun, rejection
-with old attempts, preservation of existing limits/history/journal, and new
+with old attempts, preservation of existing limits/history, and new
 agent defaults. Verify priorities -1/0/100/101, SQL and RPC error IDs/no side
-effects, valid replay after state/configuration changes, cross-domain event
-conflicts, same-Thread concurrent joins and unchanged Call/Chat/IM behavior.
+effects, same-Thread concurrent joins and unchanged Call/Chat/IM behavior.
 Verify `destination.number` survives `SaveToHistory` without changing its shared
 column mapping, and that no Extra/slot fields were added to history. Verify
 unvalidated CHECKs reject new invalid writes, validation is repeatable, and
@@ -402,7 +397,7 @@ checks cover all implementation 4.1–4.3; no partial test run is rollout accept
 - Default 30-second timeout, explicit 0/valid negative no-wait opportunity, stable
   persisted deadline after restart, closed calendar before start and after start,
   expiry, disabled Sticky, removed eligibility/configured slot, no repeated lookup.
-- Replays and new events for an already active Thread preserve the original
+- Repeated joins for an already active Thread preserve the original
   assignment/routing. Unknown slot types/partial-upgrade assignments fail closed.
 - A blocked base-only letter does not hide a later Extra-enabled letter. Queue
   `free` is only informational; generic Call/Chat/IM CASE branches stay unchanged.
