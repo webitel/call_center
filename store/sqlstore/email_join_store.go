@@ -24,8 +24,8 @@ const (
 )
 
 // EmailJoinToQueue runs in a short transaction; lockTimeout bounds the wait for the Thread lock shared with the wake-up.
-func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin, lockTimeout time.Duration) (*model.EmailJoinResult, *model.AppError) {
-	var res model.EmailJoinResult
+func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin, lockTimeout time.Duration) (*model.EmailJoinAttempt, *model.AppError) {
+	var res model.EmailJoinAttempt
 
 	err := s.inEmailTx(ctx, lockTimeout, func(ex gorp.SqlExecutor) error {
 		return ex.SelectOne(&res, `select x.join_result, x.join_attempt_id, x.join_queue_id, x.join_requested_queue_id

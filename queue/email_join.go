@@ -10,7 +10,7 @@ import (
 
 // DistributeEmailToQueue puts an email-service Thread into an Inbound Email Queue. The
 // store validates the queue in its transaction, so the queue cache is not used.
-func (qm *Manager) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinResult, *model.AppError) {
+func (qm *Manager) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinAttempt, *model.AppError) {
 	log := qm.log.With(
 		wlog.String("email_event_id", in.EventId),
 		wlog.Int64("domain_id", in.DomainId),
