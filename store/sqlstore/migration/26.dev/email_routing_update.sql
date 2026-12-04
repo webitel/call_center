@@ -719,6 +719,7 @@ $$;
 
 -- Default arguments keep four-argument SQL callers compatible without an old overload.
 DROP FUNCTION IF EXISTS call_center.cc_distribute_inbound_email_to_queue(uuid, bigint, bigint, integer);
+DROP FUNCTION IF EXISTS call_center.cc_distribute_inbound_email_to_queue(uuid, bigint, bigint, integer, integer);
 -- Earlier name of this function.
 DROP FUNCTION IF EXISTS call_center.cc_email_join_to_queue(uuid, bigint, bigint, integer, integer, integer, boolean, text);
 CREATE OR REPLACE FUNCTION call_center.cc_distribute_inbound_email_to_queue(
@@ -786,8 +787,8 @@ BEGIN
             (domain_id, channel, state, queue_id, member_call_id, weight, destination, queue_params, queue_type,
              sticky_agent_id, email_extra_allowed)
         VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, _priority,
-                jsonb_build_object('thread_id', _thread_id) ||
-                    CASE WHEN _address <> '' THEN jsonb_build_object('number', _address) ELSE '{}'::jsonb END,
+                -- destination for Attempt.Destination(); number for lastBridged and its indexes.
+                CASE WHEN _address <> '' THEN jsonb_build_object('destination', _address, 'number', _address) ELSE '{}'::jsonb END,
                 call_center.cc_queue_params(_queue), _queue.type, _candidate, _extra_email_count)
         ON CONFLICT (domain_id, member_call_id) WHERE channel = 'email' AND leaving_at IS NULL DO NOTHING
         RETURNING id, queue_id INTO _attempt_id, _attempt_queue;
