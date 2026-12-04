@@ -64,7 +64,7 @@ func IsEmailEventId(s string) bool {
 	return len(s) == 36 && uuid.Parse(s) != nil
 }
 
-// Ids of priority and sticky agent errors, shared by IsValid and cc_email_join_to_queue.
+// Ids of priority and sticky agent errors, shared by IsValid and cc_distribute_inbound_email_to_queue.
 const (
 	EmailJoinInvalidPriority  = "store.sql_member.email_join.invalid_priority"
 	EmailJoinInvalidArguments = "store.sql_member.email_join.invalid"
