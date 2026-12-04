@@ -19,11 +19,6 @@ $$;
 ALTER TABLE call_center.cc_agent_channel
     ADD COLUMN IF NOT EXISTS email_idle_since timestamp with time zone;
 
--- integer bounds the upper end; NULL keeps legacy journal entries replayable.
-ALTER TABLE call_center.cc_email_join
-    DROP CONSTRAINT IF EXISTS cc_email_join_priority_c,
-    ADD CONSTRAINT cc_email_join_priority_c CHECK (priority >= 0) NOT VALID;
-
 -- Temporary High until the business value is confirmed.
 CREATE OR REPLACE FUNCTION call_center.cc_email_high_priority()
     RETURNS integer
@@ -182,7 +177,6 @@ CREATE OR REPLACE FUNCTION call_center.cc_distribute_inbound_email_to_queue(
     LANGUAGE plpgsql
 AS $$
 DECLARE
-    _join          call_center.cc_email_join;
     _queue         call_center.cc_queue;
     _call_id       varchar := _thread_id::text;
     _attempt_id    bigint;
@@ -199,19 +193,13 @@ BEGIN
         _address := '';
     END IF;
 
-    -- Reserve before candidate checks; valid replays never re-evaluate routing.
-    INSERT INTO call_center.cc_email_join
-        (event_id, domain_id, thread_id, requested_queue_id, priority, sticky_agent_id, extra_email_count, from_address)
-    VALUES (_event_id, _domain_id, _thread_id, _queue_id, _priority, nullif(_sticky_agent_id, 0), _extra_email_count, _address)
-    ON CONFLICT (event_id) DO NOTHING;
-
-    IF NOT FOUND THEN
-        SELECT * INTO STRICT _join FROM call_center.cc_email_join j WHERE j.event_id = _event_id;
-        IF _join.domain_id <> _domain_id OR _join.thread_id <> _thread_id THEN
-            RAISE EXCEPTION USING ERRCODE = 'EMKEY',
-                MESSAGE = format('email join: event %s belongs to another thread', _event_id);
-        END IF;
-        RETURN QUERY SELECT 'replayed'::text, _join.attempt_id, _join.queue_id, _join.requested_queue_id;
+    -- A Thread that is already queued keeps its attempt, whatever queue is requested.
+    SELECT a.id, a.queue_id INTO _attempt_id, _attempt_queue
+    FROM call_center.cc_member_attempt a
+    WHERE a.domain_id = _domain_id AND a.member_call_id = _call_id
+      AND a.channel = 'email' AND a.leaving_at IS NULL;
+    IF FOUND THEN
+        RETURN QUERY SELECT 'already_active'::text, _attempt_id, _attempt_queue, _queue_id;
         RETURN;
     END IF;
 
@@ -264,9 +252,6 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'email join: active attempt kept changing';
     END IF;
 
-    UPDATE call_center.cc_email_join
-    SET state = 'applied', queue_id = _attempt_queue, attempt_id = _attempt_id, result = _result
-    WHERE event_id = _event_id;
     RETURN QUERY SELECT _result, _attempt_id, _attempt_queue, _queue_id;
 END;
 $$;

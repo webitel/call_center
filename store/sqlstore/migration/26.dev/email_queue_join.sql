@@ -1,5 +1,4 @@
--- Inbound Email Queue: one active attempt per email-service Thread and an
--- idempotency journal of EmailJoinToQueue keyed by email_event_id.
+-- Inbound Email Queue: one active attempt per email-service Thread.
 -- Every step can be repeated after a partial failure.
 
 -- At most one active Email attempt per Thread.
@@ -7,47 +6,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS cc_member_attempt_email_active_uidx
     ON call_center.cc_member_attempt (domain_id, member_call_id)
     WHERE channel = 'email' AND leaving_at IS NULL;
 
--- Result of each EmailJoinToQueue call. Never cleaned automatically: a replayed
--- event must not join its Thread again. No foreign keys: attempts move to history.
-CREATE TABLE IF NOT EXISTS call_center.cc_email_join
-(
-    event_id           uuid NOT NULL,
-    domain_id          bigint NOT NULL,
-    thread_id          bigint NOT NULL,
-    requested_queue_id integer NOT NULL,
-    -- Queue and attempt the Thread ended up in; set once the call is applied.
-    queue_id           integer,
-    attempt_id         bigint,
-    result             text,
-    -- reserved exists only inside the joining transaction and is never committed.
-    state              text NOT NULL DEFAULT 'reserved',
-    created_at         timestamp with time zone NOT NULL DEFAULT now(),
-
-    CONSTRAINT cc_email_join_pkey PRIMARY KEY (event_id),
-    CONSTRAINT cc_email_join_ids_valid
-        CHECK (domain_id > 0 AND thread_id > 0 AND requested_queue_id > 0),
-    CONSTRAINT cc_email_join_state_valid
-        CHECK (state IN ('reserved', 'applied')),
-    CONSTRAINT cc_email_join_result_valid
-        CHECK (result IS NULL OR result IN ('created', 'already_active')),
-    -- reserved carries no result; applied carries a complete one. IS NOT NULL keeps NULL from passing.
-    CONSTRAINT cc_email_join_state_complete
-        CHECK (
-            (state = 'reserved'
-                AND queue_id IS NULL AND attempt_id IS NULL AND result IS NULL)
-            OR
-            (state = 'applied'
-                AND queue_id IS NOT NULL AND queue_id > 0
-                AND attempt_id IS NOT NULL AND attempt_id > 0
-                AND result IS NOT NULL)
-        ),
-    CONSTRAINT cc_email_join_created_in_requested_queue
-        CHECK (result IS DISTINCT FROM 'created' OR queue_id = requested_queue_id)
-);
-
--- Joins an email-service Thread to an Inbound Email Queue once per event.
+-- Joins an email-service Thread to an Inbound Email Queue: creates a waiting attempt or
+-- returns the active one. _event_id is not stored; a repeat after the attempt ended joins again.
 -- Errors: EMQNF queue not found in the domain, EMQTP queue not Inbound Email,
--- EMQDS queue disabled, EMKEY event already used for another Thread or domain.
+-- EMQDS queue disabled.
 -- Earlier name of this function.
 DROP FUNCTION IF EXISTS call_center.cc_email_join_to_queue(uuid, bigint, bigint, integer);
 -- Earlier signature without _priority.
@@ -59,27 +21,19 @@ CREATE OR REPLACE FUNCTION call_center.cc_distribute_inbound_email_to_queue(_eve
     LANGUAGE plpgsql
 AS $$
 DECLARE
-    _join          call_center.cc_email_join;
     _queue         call_center.cc_queue;
     _call_id       varchar := _thread_id::text;
     _attempt_id    bigint;
     _attempt_queue integer;
     _result        text;
 BEGIN
-    -- Reserve the event first: a concurrent call with the same event waits for it.
-    INSERT INTO call_center.cc_email_join (event_id, domain_id, thread_id, requested_queue_id)
-    VALUES (_event_id, _domain_id, _thread_id, _queue_id)
-    ON CONFLICT (event_id) DO NOTHING;
-
-    IF NOT FOUND THEN
-        SELECT * INTO STRICT _join FROM call_center.cc_email_join j WHERE j.event_id = _event_id;
-
-        IF _join.domain_id <> _domain_id OR _join.thread_id <> _thread_id THEN
-            RAISE EXCEPTION USING ERRCODE = 'EMKEY',
-                MESSAGE = format('email join: event %s belongs to another thread', _event_id);
-        END IF;
-
-        RETURN QUERY SELECT 'replayed'::text, _join.attempt_id, _join.queue_id, _join.requested_queue_id;
+    -- A Thread that is already queued keeps its attempt, whatever queue is requested.
+    SELECT a.id, a.queue_id INTO _attempt_id, _attempt_queue
+    FROM call_center.cc_member_attempt a
+    WHERE a.domain_id = _domain_id AND a.member_call_id = _call_id
+      AND a.channel = 'email' AND a.leaving_at IS NULL;
+    IF FOUND THEN
+        RETURN QUERY SELECT 'already_active'::text, _attempt_id, _attempt_queue, _queue_id;
         RETURN;
     END IF;
 
@@ -128,10 +82,6 @@ BEGIN
     IF _result IS NULL THEN
         RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'email join: active attempt kept changing';
     END IF;
-
-    UPDATE call_center.cc_email_join
-    SET state = 'applied', queue_id = _attempt_queue, attempt_id = _attempt_id, result = _result
-    WHERE event_id = _event_id;
 
     RETURN QUERY SELECT _result, _attempt_id, _attempt_queue, _queue_id;
 END;
