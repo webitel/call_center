@@ -138,7 +138,7 @@ END;
 $$;
 
 -- Waiting Email attempts are counted directly, as for inbound call and chat queues:
--- Email joins do not update cc_queue_statistics. Only ARRAY[1, 6] -> ARRAY[1, 6, 11] changes.
+-- Email joins do not update cc_queue_statistics.
 CREATE OR REPLACE VIEW call_center.cc_queue_list AS
  SELECT q.id,
     q.strategy,
