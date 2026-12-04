@@ -128,5 +128,5 @@ unchanged.
 - The EM-23 capacity helper keeps excluding `postponed`.
 - Apply `last_released_agent_id` consistently to queue age, letter and recipient.
 - Restore the `payload_invalid` diagnostic.
-- EM-24: the new priority range in `cc_email_join_to_queue`, in
+- EM-24: the new priority range in `cc_distribute_inbound_email_to_queue`, in
   `email_event_route_params_valid` and in the Flow stored-route replay.

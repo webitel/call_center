@@ -718,8 +718,10 @@ END;
 $$;
 
 -- Default arguments keep four-argument SQL callers compatible without an old overload.
-DROP FUNCTION IF EXISTS call_center.cc_email_join_to_queue(uuid, bigint, bigint, integer);
-CREATE OR REPLACE FUNCTION call_center.cc_email_join_to_queue(
+DROP FUNCTION IF EXISTS call_center.cc_distribute_inbound_email_to_queue(uuid, bigint, bigint, integer);
+-- Earlier name of this function.
+DROP FUNCTION IF EXISTS call_center.cc_email_join_to_queue(uuid, bigint, bigint, integer, integer, integer, boolean, text);
+CREATE OR REPLACE FUNCTION call_center.cc_distribute_inbound_email_to_queue(
     _event_id uuid, _domain_id bigint, _thread_id bigint, _queue_id integer,
     _priority integer DEFAULT 0, _sticky_agent_id integer DEFAULT 0,
     _extra_email_count boolean DEFAULT false, _from_address text DEFAULT '')
@@ -739,11 +741,6 @@ BEGIN
     IF _priority IS NULL OR _priority < 0 OR _priority > 100 THEN
         RAISE EXCEPTION USING ERRCODE = 'EMPRI', MESSAGE = 'store.sql_member.email_join.invalid_priority';
     END IF;
-    IF _event_id IS NULL OR coalesce(_domain_id, 0) <= 0 OR coalesce(_thread_id, 0) <= 0
-        OR coalesce(_queue_id, 0) <= 0 OR coalesce(_sticky_agent_id, 0) < 0 OR _extra_email_count IS NULL THEN
-        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'email join: invalid arguments';
-    END IF;
-
     -- Missing or malformed initial From never creates an address lookup key.
     IF _address !~ '^[^[:space:]@<>(),;:"]+@[^[:space:]@<>(),;:"]+$' THEN
         _address := '';
