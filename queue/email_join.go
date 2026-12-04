@@ -8,9 +8,9 @@ import (
 	"github.com/webitel/call_center/model"
 )
 
-// EmailJoinToQueue puts an email-service Thread into an Inbound Email Queue. The
+// DistributeEmailToQueue puts an email-service Thread into an Inbound Email Queue. The
 // store validates the queue in its transaction, so the queue cache is not used.
-func (qm *Manager) EmailJoinToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinResult, *model.AppError) {
+func (qm *Manager) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinResult, *model.AppError) {
 	log := qm.log.With(
 		wlog.String("email_event_id", in.EventId),
 		wlog.Int64("domain_id", in.DomainId),
@@ -22,7 +22,7 @@ func (qm *Manager) EmailJoinToQueue(ctx context.Context, in model.EmailJoin) (*m
 		return nil, err
 	}
 
-	res, err := qm.store.Member().EmailJoinToQueue(ctx, in, qm.app.EmailSettings().EmailCommandLockTimeout)
+	res, err := qm.store.Member().DistributeEmailToQueue(ctx, in, qm.app.EmailSettings().EmailCommandLockTimeout)
 	if err != nil {
 		return nil, err
 	}

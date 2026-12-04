@@ -96,7 +96,10 @@ CREATE TABLE IF NOT EXISTS call_center.cc_email_join
 -- Joins an email-service Thread to an Inbound Email Queue once per event.
 -- Errors: EMQNF queue not found in the domain, EMQTP queue not Inbound Email,
 -- EMQDS queue disabled, EMKEY event already used for another Thread or domain.
-CREATE OR REPLACE FUNCTION call_center.cc_email_join_to_queue(_event_id uuid, _domain_id bigint, _thread_id bigint, _queue_id integer)
+-- Earlier name of this function.
+DROP FUNCTION IF EXISTS call_center.cc_email_join_to_queue(uuid, bigint, bigint, integer);
+
+CREATE OR REPLACE FUNCTION call_center.cc_distribute_inbound_email_to_queue(_event_id uuid, _domain_id bigint, _thread_id bigint, _queue_id integer)
     RETURNS TABLE (join_result text, join_attempt_id bigint, join_queue_id integer, join_requested_queue_id integer)
     LANGUAGE plpgsql
 AS $$
@@ -108,10 +111,6 @@ DECLARE
     _attempt_queue integer;
     _result        text;
 BEGIN
-    IF _event_id IS NULL OR coalesce(_domain_id, 0) <= 0 OR coalesce(_thread_id, 0) <= 0 OR coalesce(_queue_id, 0) <= 0 THEN
-        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'email join: invalid arguments';
-    END IF;
-
     -- Reserve the event first: a concurrent call with the same event waits for it.
     INSERT INTO call_center.cc_email_join (event_id, domain_id, thread_id, requested_queue_id)
     VALUES (_event_id, _domain_id, _thread_id, _queue_id)
