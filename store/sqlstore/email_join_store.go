@@ -20,8 +20,8 @@ const (
 	emailJoinEventConflict     = pq.ErrorCode("EMKEY")
 )
 
-func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinResult, *model.AppError) {
-	var res model.EmailJoinResult
+func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinAttempt, *model.AppError) {
+	var res model.EmailJoinAttempt
 
 	err := s.GetMaster().WithContext(ctx).SelectOne(&res, `select x.join_result, x.join_attempt_id, x.join_queue_id, x.join_requested_queue_id
 from call_center.cc_distribute_inbound_email_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4) x`,

@@ -7,13 +7,6 @@ import (
 	"github.com/pborman/uuid"
 )
 
-// Results of joining an email-service Thread to an Inbound Email Queue.
-const (
-	EmailJoinCreated       = "created"
-	EmailJoinAlreadyActive = "already_active"
-	EmailJoinReplayed      = "replayed"
-)
-
 // EmailJoin asks to put an email-service Thread into an Inbound Email Queue;
 // EventId is the idempotency key of the call.
 type EmailJoin struct {
@@ -51,9 +44,9 @@ func IsEmailEventId(s string) bool {
 	return len(s) == 36 && uuid.Parse(s) != nil
 }
 
-// EmailJoinResult is the attempt the Thread ended up in. RequestedQueueId is the
+// EmailJoinAttempt is the attempt the Thread ended up in. RequestedQueueId is the
 // queue of the first call with this event, which a replay may not repeat.
-type EmailJoinResult struct {
+type EmailJoinAttempt struct {
 	Result           string `db:"join_result"`
 	AttemptId        int64  `db:"join_attempt_id"`
 	QueueId          int32  `db:"join_queue_id"`
@@ -62,6 +55,6 @@ type EmailJoinResult struct {
 
 // ReplayedWithAnotherQueue reports whether this event was replayed
 // with a requested queue different from the first call.
-func (r *EmailJoinResult) ReplayedWithAnotherQueue(queueId int32) bool {
-	return r.Result == EmailJoinReplayed && r.RequestedQueueId != queueId
+func (r *EmailJoinAttempt) ReplayedWithAnotherQueue(queueId int32) bool {
+	return r.Result == "replayed" && r.RequestedQueueId != queueId
 }
