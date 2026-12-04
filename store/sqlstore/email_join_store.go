@@ -14,7 +14,7 @@ import (
 	"github.com/webitel/call_center/model"
 )
 
-// SQLSTATE codes raised by cc_email_join_to_queue.
+// SQLSTATE codes raised by cc_distribute_inbound_email_to_queue.
 const (
 	emailJoinQueueNotFound     = pq.ErrorCode("EMQNF")
 	emailJoinQueueType         = pq.ErrorCode("EMQTP")
@@ -23,11 +23,11 @@ const (
 	emailJoinEventConflict     = pq.ErrorCode("EMKEY")
 )
 
-func (s *SqlMemberStore) EmailJoinToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinResult, *model.AppError) {
+func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinResult, *model.AppError) {
 	var res model.EmailJoinResult
 
 	err := s.GetMaster().WithContext(ctx).SelectOne(&res, `select x.join_result, x.join_attempt_id, x.join_queue_id, x.join_requested_queue_id
-from call_center.cc_email_join_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4) x`,
+from call_center.cc_distribute_inbound_email_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4) x`,
 		map[string]any{
 			"EventId":  in.EventId,
 			"DomainId": in.DomainId,
@@ -36,7 +36,7 @@ from call_center.cc_email_join_to_queue(:EventId::uuid, :DomainId::int8, :Thread
 		})
 	if err != nil {
 		id, code := emailJoinError(err)
-		return nil, model.NewAppError("SqlMemberStore.EmailJoinToQueue", id, nil,
+		return nil, model.NewAppError("SqlMemberStore.DistributeEmailToQueue", id, nil,
 			fmt.Sprintf("EventId=%s, DomainId=%d, ThreadId=%d, QueueId=%d: %s", in.EventId, in.DomainId, in.ThreadId, in.QueueId, err.Error()),
 			code)
 	}
@@ -61,7 +61,7 @@ func emailJoinError(err error) (string, int) {
 			return prefix + "queue_precondition", http.StatusPreconditionFailed
 		case pqErr.Code == emailJoinEventConflict:
 			return prefix + "event_conflict", http.StatusConflict
-		case pqErr.Code == "22023" || pqErr.Code == "22P02":
+		case pqErr.Code == "22P02":
 			return prefix + "invalid", http.StatusBadRequest
 		case pqErr.Code == "40001" || pqErr.Code == "40P01" || pqErr.Code == "53300" ||
 			pqErr.Code.Class() == "08" || pqErr.Code == "57P01" || pqErr.Code == "57P02" || pqErr.Code == "57P03":

@@ -18,7 +18,7 @@ func (api *member) EmailJoinToQueue(ctx context.Context, in *cc.EmailJoinToQueue
 		QueueId:  in.GetQueueId(),
 	}
 
-	res, err := api.app.Queue().Manager().EmailJoinToQueue(ctx, join)
+	res, err := api.app.Queue().Manager().DistributeEmailToQueue(ctx, join)
 	if err != nil {
 		return nil, emailJoinError(ctx, err)
 	}
