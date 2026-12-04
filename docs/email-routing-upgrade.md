@@ -83,7 +83,7 @@ For an upgrade from EM-21, after resolving the extension source state below:
 5. Continue with status-sync/route migrations above before deploying the complete
    EM-24 release and enabling its flags.
 
-Lifecycle checks the shared objects, validated priority CHECK and old-allocator
+Lifecycle checks the shared objects and old-allocator
 cleanup before DDL. It adds only EM-23 changes and can be repeated with those
 prerequisites present. It replaces each three-argument apply/try_assign entry
 without CASCADE in its own transaction with one five-argument function; defaults
