@@ -17,18 +17,24 @@ const (
 	emailJoinQueueType         = pq.ErrorCode("EMQTP")
 	emailJoinQueueDisabled     = pq.ErrorCode("EMQDS")
 	emailJoinQueuePrecondition = pq.ErrorCode("EMQFP") // raised by the function before the split
+	emailJoinPriorityInvalid   = pq.ErrorCode("EMPRI")
 )
 
 func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinAttempt, *model.AppError) {
 	var res model.EmailJoinAttempt
 
 	err := s.GetMaster().WithContext(ctx).SelectOne(&res, `select x.join_attempt_id as attempt_id, x.join_queue_id as queue_id
-from call_center.cc_distribute_inbound_email_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4) x`,
+from call_center.cc_distribute_inbound_email_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4,
+    :Priority::int4, :StickyAgentId::int4, :ExtraEmailCount::bool, :FromAddress::text) x`,
 		map[string]any{
-			"EventId":  in.EventId,
-			"DomainId": in.DomainId,
-			"ThreadId": in.ThreadId,
-			"QueueId":  in.QueueId,
+			"EventId":         in.EventId,
+			"DomainId":        in.DomainId,
+			"ThreadId":        in.ThreadId,
+			"QueueId":         in.QueueId,
+			"Priority":        in.Priority,
+			"StickyAgentId":   in.StickyAgentId,
+			"ExtraEmailCount": in.ExtraEmailCount,
+			"FromAddress":     in.FromAddress,
 		})
 	if err != nil {
 		id, code := emailJoinError(err)
@@ -47,6 +53,8 @@ func emailJoinError(err error) (string, int) {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		switch {
+		case pqErr.Code == emailJoinPriorityInvalid:
+			return model.EmailJoinInvalidPriority, http.StatusBadRequest
 		case pqErr.Code == emailJoinQueueNotFound:
 			return prefix + "queue_not_found", http.StatusNotFound
 		case pqErr.Code == emailJoinQueueType:
@@ -56,7 +64,7 @@ func emailJoinError(err error) (string, int) {
 		case pqErr.Code == emailJoinQueuePrecondition:
 			return prefix + "queue_precondition", http.StatusPreconditionFailed
 		case pqErr.Code == "22P02":
-			return prefix + "invalid", http.StatusBadRequest
+			return model.EmailJoinInvalidArguments, http.StatusBadRequest
 		}
 	}
 
