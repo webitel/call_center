@@ -52,7 +52,7 @@ writers stopped after a partial failure; these migrations are not atomic overall
 
 ## EM-24 overrides
 
-`cc_email_join_to_queue(uuid, bigint, bigint, integer, integer, integer, boolean, text)`
+`cc_distribute_inbound_email_to_queue(uuid, bigint, bigint, integer, integer, integer, boolean, text)`
 keeps its four result columns and accepts nonnegative int32 priority. Join and
 wake-up take the same Thread advisory lock `(1162690900, hashtext(domain:thread))`
 before reserving their event. Replays return the stored result and route values.

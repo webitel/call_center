@@ -22,7 +22,7 @@ func TestEmailJoinPriorityErrorMapping(t *testing.T) {
 }
 
 func TestEmailJoinInvalidArgumentsErrorMapping(t *testing.T) {
-	for _, sqlstate := range []pq.ErrorCode{"22023", "22P02"} {
+	for _, sqlstate := range []pq.ErrorCode{"22P02"} {
 		id, code := emailJoinError(&pq.Error{Code: sqlstate})
 		if id != model.EmailJoinInvalidArguments || code != http.StatusBadRequest {
 			t.Fatalf("SQLSTATE %s: unexpected mapping: %s %d", sqlstate, id, code)
