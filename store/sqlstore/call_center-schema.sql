@@ -6516,8 +6516,7 @@ CREATE UNLOGGED TABLE call_center.cc_member_attempt (
     queue_type smallint,
     offered_agent_ids integer[],
     available_prolongation_quant smallint DEFAULT 0,
-    extra_chat_count boolean DEFAULT false NOT NULL,
-    CONSTRAINT cc_member_attempt_email_member_call_id_chk CHECK ((((channel)::text <> 'email'::text) OR ((member_call_id IS NOT NULL) AND ((member_call_id)::text ~ '^[1-9][0-9]*$'::text))))
+    extra_chat_count boolean DEFAULT false NOT NULL
 )
 WITH (fillfactor='20', autovacuum_analyze_scale_factor='0.05', autovacuum_enabled='1', autovacuum_vacuum_cost_delay='20', autovacuum_vacuum_threshold='100', autovacuum_vacuum_scale_factor='0.01');
 
