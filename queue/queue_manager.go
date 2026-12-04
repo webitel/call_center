@@ -1079,7 +1079,7 @@ func (qm *Manager) TransferIM(domainId, attemptId int64, agentId, queueId int32)
 	agent := att.Agent()
 	if agent == nil || att.GetState() != model.MemberStateBridged {
 		return model.NewAppError("QM", "qm.transfer_im.valid.state", nil,
-			fmt.Sprintf("attempt %d is not bridged to an agent", attemptId), http.StatusConflict)
+			fmt.Sprintf("attempt %d is not bridged to an agent", attemptId), http.StatusPreconditionFailed)
 	}
 
 	if agentId != 0 && int(agentId) == agent.Id() {

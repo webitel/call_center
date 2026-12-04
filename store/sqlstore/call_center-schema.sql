@@ -3603,6 +3603,81 @@ $$;
 
 
 --
+-- Name: cc_distribute_inbound_email_to_queue(uuid, bigint, bigint, integer, integer); Type: FUNCTION; Schema: call_center; Owner: -
+--
+
+CREATE FUNCTION call_center.cc_distribute_inbound_email_to_queue(_event_id uuid, _domain_id bigint, _thread_id bigint, _queue_id integer, _priority integer DEFAULT 0) RETURNS TABLE(join_result text, join_attempt_id bigint, join_queue_id integer, join_requested_queue_id integer)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    _queue         call_center.cc_queue;
+    _call_id       varchar := _thread_id::text;
+    _attempt_id    bigint;
+    _attempt_queue integer;
+    _result        text;
+BEGIN
+    -- A Thread that is already queued keeps its attempt, whatever queue is requested.
+    SELECT a.id, a.queue_id INTO _attempt_id, _attempt_queue
+    FROM call_center.cc_member_attempt a
+    WHERE a.domain_id = _domain_id AND a.member_call_id = _call_id
+      AND a.channel = 'email' AND a.leaving_at IS NULL;
+    IF FOUND THEN
+        RETURN QUERY SELECT 'already_active'::text, _attempt_id, _attempt_queue, _queue_id;
+        RETURN;
+    END IF;
+
+    -- Held until commit: a concurrent disable or type change waits for the join.
+    SELECT * INTO _queue FROM call_center.cc_queue q WHERE q.id = _queue_id AND q.domain_id = _domain_id FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION USING ERRCODE = 'EMQNF', MESSAGE = format('email join: queue %s not found', _queue_id);
+    END IF;
+    IF _queue.type <> 11 THEN
+        RAISE EXCEPTION USING ERRCODE = 'EMQTP',
+            MESSAGE = format('email join: queue %s is not an inbound email queue', _queue_id);
+    END IF;
+    IF NOT _queue.enabled THEN
+        RAISE EXCEPTION USING ERRCODE = 'EMQDS',
+            MESSAGE = format('email join: queue %s is disabled', _queue_id);
+    END IF;
+
+    -- Retries only when the conflicting attempt left before it could be read.
+    FOR _try IN 1..3 LOOP
+        INSERT INTO call_center.cc_member_attempt (domain_id, channel, state, queue_id, member_call_id, weight,
+                                                   destination, queue_params, queue_type)
+        VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, _priority,
+                '{}'::jsonb, call_center.cc_queue_params(_queue), _queue.type)
+        ON CONFLICT (domain_id, member_call_id) WHERE channel = 'email' AND leaving_at IS NULL DO NOTHING
+        RETURNING id, queue_id INTO _attempt_id, _attempt_queue;
+
+        IF FOUND THEN
+            _result := 'created';
+            EXIT;
+        END IF;
+
+        SELECT a.id, a.queue_id
+        INTO _attempt_id, _attempt_queue
+        FROM call_center.cc_member_attempt a
+        WHERE a.domain_id = _domain_id
+          AND a.member_call_id = _call_id
+          AND a.channel = 'email'
+          AND a.leaving_at IS NULL;
+
+        IF FOUND THEN
+            _result := 'already_active';
+            EXIT;
+        END IF;
+    END LOOP;
+
+    IF _result IS NULL THEN
+        RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'email join: active attempt kept changing';
+    END IF;
+
+    RETURN QUERY SELECT _result, _attempt_id, _attempt_queue, _queue_id;
+END;
+$$;
+
+
+--
 -- Name: cc_epoch_to_timestamp(bigint); Type: FUNCTION; Schema: call_center; Owner: -
 --
 
@@ -8589,7 +8664,7 @@ CREATE VIEW call_center.cc_queue_list AS
     call_center.cc_get_lookup(fs.id, fs.name) AS form_schema,
     COALESCE(ss.member_count, (0)::bigint) AS count,
         CASE
-            WHEN (q.type = ANY (ARRAY[1, 6])) THEN COALESCE(act.cnt_w, (0)::bigint)
+            WHEN (q.type = ANY (ARRAY[1, 6, 11])) THEN COALESCE(act.cnt_w, (0)::bigint)
             ELSE COALESCE(ss.member_waiting, (0)::bigint)
         END AS waiting,
     COALESCE(act.cnt, (0)::bigint) AS active,
@@ -11066,6 +11141,13 @@ CREATE INDEX cc_member_agent_id_index ON call_center.cc_member USING btree (agen
 --
 
 CREATE INDEX cc_member_appointments_queue_id_ready ON call_center.cc_member USING btree (queue_id, COALESCE(ready_at, created_at)) WHERE (stop_at IS NULL);
+
+
+--
+-- Name: cc_member_attempt_email_active_uidx; Type: INDEX; Schema: call_center; Owner: -
+--
+
+CREATE UNIQUE INDEX cc_member_attempt_email_active_uidx ON call_center.cc_member_attempt USING btree (domain_id, member_call_id) WHERE (((channel)::text = 'email'::text) AND (leaving_at IS NULL));
 
 
 --
