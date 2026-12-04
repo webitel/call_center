@@ -2,11 +2,8 @@ package sqlstore
 
 import (
 	"context"
-	"database/sql/driver"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"time"
 
@@ -76,17 +73,10 @@ func emailJoinError(err error) (string, int) {
 			return prefix + "event_conflict", http.StatusConflict
 		case pqErr.Code == "22P02":
 			return model.EmailJoinInvalidArguments, http.StatusBadRequest
-		case pqErr.Code == "40001" || pqErr.Code == "40P01" || pqErr.Code == "53300" || pqErr.Code == "55P03" ||
-			pqErr.Code.Class() == "08" || pqErr.Code == "57P01" || pqErr.Code == "57P02" || pqErr.Code == "57P03":
-			return prefix + "unavailable", http.StatusServiceUnavailable
 		}
-
-		return prefix + "app_error", http.StatusInternalServerError
 	}
 
-	var netErr net.Error
-	if errors.Is(err, driver.ErrBadConn) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.As(err, &netErr) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	if isTransientDBError(err) {
 		return prefix + "unavailable", http.StatusServiceUnavailable
 	}
 
