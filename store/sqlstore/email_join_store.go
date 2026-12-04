@@ -17,14 +17,13 @@ const (
 	emailJoinQueueType         = pq.ErrorCode("EMQTP")
 	emailJoinQueueDisabled     = pq.ErrorCode("EMQDS")
 	emailJoinQueuePrecondition = pq.ErrorCode("EMQFP") // raised by the function before the split
-	emailJoinEventConflict     = pq.ErrorCode("EMKEY")
 	emailJoinPriorityInvalid   = pq.ErrorCode("EMPRI")
 )
 
 func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinAttempt, *model.AppError) {
 	var res model.EmailJoinAttempt
 
-	err := s.GetMaster().WithContext(ctx).SelectOne(&res, `select x.join_result, x.join_attempt_id, x.join_queue_id, x.join_requested_queue_id
+	err := s.GetMaster().WithContext(ctx).SelectOne(&res, `select x.join_attempt_id as attempt_id, x.join_queue_id as queue_id
 from call_center.cc_distribute_inbound_email_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4,
     :Priority::int4, :StickyAgentId::int4, :ExtraEmailCount::bool, :FromAddress::text) x`,
 		map[string]any{
@@ -64,8 +63,6 @@ func emailJoinError(err error) (string, int) {
 			return prefix + "queue_disabled", http.StatusPreconditionFailed
 		case pqErr.Code == emailJoinQueuePrecondition:
 			return prefix + "queue_precondition", http.StatusPreconditionFailed
-		case pqErr.Code == emailJoinEventConflict:
-			return prefix + "event_conflict", http.StatusConflict
 		case pqErr.Code == "22P02":
 			return model.EmailJoinInvalidArguments, http.StatusBadRequest
 		}
