@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -353,6 +354,23 @@ type CallRequest struct {
 	Applications      []*CallRequestApplication
 	CheckParentId     string
 	OriginationNumber string
+}
+
+// SetReturnRingReady sets the FreeSWITCH channel variable `return_ring_ready`, allowing
+// an `originate` command to return early once a ring/ring-ready indication is received
+// rather than waiting for a full answer (SIP 200 OK) from the remote party.
+//
+// When use is true, `return_ring_ready` is set to "true"; when false, it is set to "false".
+// Initializes cr.Variables if it is nil.
+//
+// See FreeSWITCH `call control` documentation in dptools:
+// https://developer.signalwire.com/freeswitch/dialplan/dptools/#call-control
+func (cr *CallRequest) SetReturnRingReady(ringReady bool) {
+	if cr.Variables == nil {
+		cr.Variables = make(map[string]string)
+	}
+
+	cr.Variables["return_ring_ready"] = strconv.FormatBool(ringReady)
 }
 
 func (cr *CallRequest) OriginationNumberSafe() string {
