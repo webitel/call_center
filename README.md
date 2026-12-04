@@ -12,7 +12,6 @@ and the [SQL contract](docs/email-shared-distributor-contract.md).
 | File in `store/sqlstore/migration/26.dev/` | Purpose |
 |---|---|
 | `email_shared_distributor_prepare.sql` | Priority 0–2147483647, `cc_email_high_priority()`, Email idle metadata, Email stage 1, apply adapter |
-| `email_shared_distributor_validate.sql` | Validation of the priority CHECK |
 | `email_shared_distributor_runtime.sql` | New `cc_email_distribute` body; drops the old head function and agent cursor |
 
 Apply them after `cc_sql` 1.5 in the [runbook order](docs/email-routing-upgrade.md#shared-distributor-upgrade).
@@ -104,11 +103,9 @@ used by the SQL-store mapping for invalid arguments; no new error ID is added.
 The address is trimmed and lowercased, and an unusable address produces no
 `destination.number` lookup key. The Thread ID remains in `destination.thread_id`.
 
-`cc_email_join` stores the initial routing parameters and result. A valid replay,
-even with changed routing parameters or a now-unavailable agent, returns the
-stored result without updating the attempt. Reusing an event for another domain
-or Thread is still an error. A different event for an already active Thread
-returns that attempt without changing its routing. Sticky candidates must match
+A join for an already active Thread returns that attempt without changing its
+routing; joins are not journaled by event, so a repeat after the attempt ended
+creates a new one. Sticky candidates must match
 the domain, team, enabled skills and allowed Email channel; limits and online
 presence are separate allocator checks, not permanent eligibility conditions.
 
@@ -323,4 +320,4 @@ and selection behavior. No automated full runtime rollback is supplied here.
 
 `cc_member_attempt` is an unlogged table. A restart of `call_center` keeps the
 attempts, but a crash or failover of PostgreSQL loses them, together with the
-`waiting` and assigned emails; `cc_email_join` still refers to the lost attempts.
+`waiting` and assigned emails.
