@@ -1,5 +1,5 @@
 -- Email attempt lifecycle: postponed limit and deadlines, version, transition outbox, wake-up journal.
--- After this release's shared prepare, validate and runtime with cc_sql 1.5; stop Email writers on all nodes.
+-- After this release's shared prepare and runtime with cc_sql 1.5; stop Email writers on all nodes.
 -- Run with psql -v ON_ERROR_STOP=1 -f without an enclosing transaction: the file commits its own transactions.
 
 DO $$
@@ -35,17 +35,13 @@ BEGIN
            SELECT 1 FROM pg_attribute
            WHERE attrelid = to_regclass('call_center.cc_agent_channel')
              AND attname = 'email_idle_since' AND atttypid = 'timestamptz'::regtype AND NOT attisdropped
-       ) OR NOT EXISTS (
-           SELECT 1 FROM pg_constraint
-           WHERE conrelid = to_regclass('call_center.cc_email_join')
-             AND conname = 'cc_email_join_priority_c' AND contype = 'c' AND convalidated
        ) OR to_regprocedure('call_center.cc_email_agent_head(integer,bigint[])') IS NOT NULL
          OR EXISTS (
            SELECT 1 FROM pg_attribute
            WHERE attrelid = to_regclass('call_center.cc_email_distribution_cursor')
              AND attname = 'last_agent_id' AND NOT attisdropped
        ) THEN
-        RAISE EXCEPTION 'email lifecycle: apply matching shared prepare, validate and runtime before lifecycle';
+        RAISE EXCEPTION 'email lifecycle: apply matching shared prepare and runtime before lifecycle';
     END IF;
 END
 $$;
@@ -725,7 +721,6 @@ CREATE OR REPLACE FUNCTION call_center.cc_distribute_inbound_email_to_queue(
     LANGUAGE plpgsql
 AS $$
 DECLARE
-    _join          call_center.cc_email_join;
     _queue         call_center.cc_queue;
     _call_id       varchar := _thread_id::text;
     _attempt_id    bigint;
@@ -743,19 +738,13 @@ BEGIN
         _address := '';
     END IF;
 
-    -- Reserve before candidate checks; valid replays never re-evaluate routing.
-    INSERT INTO call_center.cc_email_join
-        (event_id, domain_id, thread_id, requested_queue_id, priority, sticky_agent_id, extra_email_count, from_address)
-    VALUES (_event_id, _domain_id, _thread_id, _queue_id, _priority, nullif(_sticky_agent_id, 0), _extra_email_count, _address)
-    ON CONFLICT (event_id) DO NOTHING;
-
-    IF NOT FOUND THEN
-        SELECT * INTO STRICT _join FROM call_center.cc_email_join j WHERE j.event_id = _event_id;
-        IF _join.domain_id <> _domain_id OR _join.thread_id <> _thread_id THEN
-            RAISE EXCEPTION USING ERRCODE = 'EMKEY',
-                MESSAGE = format('email join: event %s belongs to another thread', _event_id);
-        END IF;
-        RETURN QUERY SELECT 'replayed'::text, _join.attempt_id, _join.queue_id, _join.requested_queue_id;
+    -- A Thread that is already queued keeps its attempt, whatever queue is requested.
+    SELECT a.id, a.queue_id INTO _attempt_id, _attempt_queue
+    FROM call_center.cc_member_attempt a
+    WHERE a.domain_id = _domain_id AND a.member_call_id = _call_id
+      AND a.channel = 'email' AND a.leaving_at IS NULL;
+    IF FOUND THEN
+        RETURN QUERY SELECT 'already_active'::text, _attempt_id, _attempt_queue, _queue_id;
         RETURN;
     END IF;
 
@@ -793,7 +782,7 @@ BEGIN
             _attempt_id := _att.id;
             _attempt_queue := _att.queue_id;
             _result := 'created';
-            -- New of the Thread; already_active and replayed change nothing and write no snapshot.
+            -- New of the Thread; already_active changes nothing and writes no snapshot.
             PERFORM call_center.cc_email_attempt_snapshot(_att, 'created', 'system', NULL, NULL, _event_id::text);
             EXIT;
         END IF;
@@ -812,9 +801,6 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'email join: active attempt kept changing';
     END IF;
 
-    UPDATE call_center.cc_email_join
-    SET state = 'applied', queue_id = _attempt_queue, attempt_id = _attempt_id, result = _result
-    WHERE event_id = _event_id;
     RETURN QUERY SELECT _result, _attempt_id, _attempt_queue, _queue_id;
 END;
 $$;
