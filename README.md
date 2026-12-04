@@ -446,7 +446,7 @@ failures and time limit are logged like those of the allocator.
 ### Rollout and limits
 
 Follow the EM-23 path in the [runbook](docs/email-routing-upgrade.md): binary and
-extension 1.5, EM-21 shared prepare/validate/runtime, then lifecycle and compatible
+extension 1.5, EM-21 shared prepare/runtime, then lifecycle and compatible
 engine/call_center/Flow. Lifecycle contains metric hooks, pair-scoped retries and
 the EM-23 C cycle; its guard requires the shared prerequisites. Do not replay
 EM-21 files afterward. EM-24 integration is still pending; flags remain off until

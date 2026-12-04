@@ -7,7 +7,7 @@ For an upgrade from EM-21:
 1. Stop Email writers on all nodes and keep distribution/lifecycle flags off.
 2. Install the matching `cc_sql` 1.5 binary and version SQL atomically, reconnect
    callers, then update the extension in a fresh connection as described below.
-3. Apply shared prepare, validate and runtime from this EM-23 branch in that
+3. Apply shared prepare and runtime from this EM-23 branch in that
    order. The original EM-21 files target the previous three-array interface.
 4. Apply `store/sqlstore/migration/26.dev/email_attempt_lifecycle.sql` with
    `ON_ERROR_STOP` outside an enclosing transaction: the file commits its own
@@ -15,7 +15,7 @@ For an upgrade from EM-21:
 5. Deploy compatible engine/call_center, then Flow. EM-24 adaptation and release
    verification must finish before enabling the flags.
 
-Lifecycle checks the shared objects, validated priority CHECK and old-allocator
+Lifecycle checks the shared objects and old-allocator
 cleanup before DDL. It adds only EM-23 changes and can be repeated with those
 prerequisites present. It replaces each three-argument apply/try_assign entry
 without CASCADE in its own transaction with one five-argument function; defaults
