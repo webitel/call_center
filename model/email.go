@@ -8,7 +8,7 @@ import (
 )
 
 // EmailJoin asks to put an email-service Thread into an Inbound Email Queue;
-// EventId is the idempotency key of the call.
+// EventId identifies the event in logs.
 type EmailJoin struct {
 	EventId  string
 	DomainId int64
@@ -37,24 +37,15 @@ func emailJoinInvalid(field, details string) *AppError {
 		details, http.StatusBadRequest)
 }
 
-// IsEmailEventId checks the email-service event id, the idempotency key of Email calls.
+// IsEmailEventId checks the email-service event id of Email calls.
 // flow_manager validates it on receipt; only the 36-character UUID form is accepted,
 // while uuid.Parse also takes the urn: one.
 func IsEmailEventId(s string) bool {
 	return len(s) == 36 && uuid.Parse(s) != nil
 }
 
-// EmailJoinAttempt is the attempt the Thread ended up in. RequestedQueueId is the
-// queue of the first call with this event, which a replay may not repeat.
+// EmailJoinAttempt is the attempt the Thread ended up in: the new one or the active one.
 type EmailJoinAttempt struct {
-	Result           string `db:"join_result"`
-	AttemptId        int64  `db:"join_attempt_id"`
-	QueueId          int32  `db:"join_queue_id"`
-	RequestedQueueId int32  `db:"join_requested_queue_id"`
-}
-
-// ReplayedWithAnotherQueue reports whether this event was replayed
-// with a requested queue different from the first call.
-func (r *EmailJoinAttempt) ReplayedWithAnotherQueue(queueId int32) bool {
-	return r.Result == "replayed" && r.RequestedQueueId != queueId
+	AttemptId int64 `db:"attempt_id"`
+	QueueId   int32 `db:"queue_id"`
 }
