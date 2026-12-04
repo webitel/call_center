@@ -7736,7 +7736,6 @@ CREATE UNLOGGED TABLE call_center.cc_member_attempt (
     CONSTRAINT cc_member_attempt_email_slot_c CHECK (
         email_slot_type IS NULL OR (channel IS NOT DISTINCT FROM 'email' AND agent_id IS NOT NULL
             AND (email_slot_type = 'base' OR (email_slot_type = 'extra' AND email_extra_allowed)))),
-    CONSTRAINT cc_member_attempt_email_member_call_id_chk CHECK ((((channel)::text <> 'email'::text) OR ((member_call_id IS NOT NULL) AND ((member_call_id)::text ~ '^[1-9][0-9]*$'::text)))),
     CONSTRAINT cc_member_attempt_email_postponed_chk CHECK ((((postponed_until IS NULL) AND (((channel)::text <> 'email'::text) OR ((state)::text <> 'postponed'::text))) OR ((postponed_until IS NOT NULL) AND ((channel)::text = 'email'::text) AND ((state)::text = 'postponed'::text) AND (agent_id IS NOT NULL))))
 )
 WITH (fillfactor='20', autovacuum_analyze_scale_factor='0.05', autovacuum_enabled='1', autovacuum_vacuum_cost_delay='20', autovacuum_vacuum_threshold='100', autovacuum_vacuum_scale_factor='0.01');
