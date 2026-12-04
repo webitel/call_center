@@ -4486,7 +4486,7 @@ BEGIN
     IF _priority IS NULL OR _priority < 0 THEN
         RAISE EXCEPTION USING ERRCODE = 'EMPRI', MESSAGE = 'store.sql_member.email_join.invalid_priority';
     END IF;
-    -- Thread lock shared with the wake-up (class 'EMAT'), taken before the event is reserved.
+    -- Thread lock shared with the wake-up (class 'EMAT').
     PERFORM pg_advisory_xact_lock(1162690900, hashtext(_domain_id::text || ':' || _thread_id::text));
 
     -- Missing or malformed initial From never creates an address lookup key.
@@ -4538,7 +4538,7 @@ BEGIN
             _attempt_id := _att.id;
             _attempt_queue := _att.queue_id;
             _result := 'created';
-            -- New of the Thread; already_active and replayed change nothing and write no snapshot.
+            -- New of the Thread; already_active changes nothing and writes no snapshot.
             PERFORM call_center.cc_email_attempt_snapshot(_att, 'created', 'system', NULL, NULL, _event_id::text);
             EXIT;
         END IF;
