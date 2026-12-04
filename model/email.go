@@ -50,9 +50,8 @@ func emailJoinInvalid(field, details string) *AppError {
 		details, http.StatusBadRequest)
 }
 
-// IsEmailEventId checks the email-service event id of Email calls.
-// flow_manager validates it on receipt; only the 36-character UUID form is accepted,
-// while uuid.Parse also takes the urn: one.
+// IsEmailEventId checks the email-service event id.
+// Only the 36-character form is accepted: uuid.Parse also takes the urn: one.
 func IsEmailEventId(s string) bool {
 	return len(s) == 36 && uuid.Parse(s) != nil
 }
