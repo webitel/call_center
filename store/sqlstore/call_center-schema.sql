@@ -3603,10 +3603,10 @@ $$;
 
 
 --
--- Name: cc_distribute_inbound_email_to_queue(uuid, bigint, bigint, integer); Type: FUNCTION; Schema: call_center; Owner: -
+-- Name: cc_distribute_inbound_email_to_queue(uuid, bigint, bigint, integer, integer); Type: FUNCTION; Schema: call_center; Owner: -
 --
 
-CREATE FUNCTION call_center.cc_distribute_inbound_email_to_queue(_event_id uuid, _domain_id bigint, _thread_id bigint, _queue_id integer) RETURNS TABLE(join_result text, join_attempt_id bigint, join_queue_id integer, join_requested_queue_id integer)
+CREATE FUNCTION call_center.cc_distribute_inbound_email_to_queue(_event_id uuid, _domain_id bigint, _thread_id bigint, _queue_id integer, _priority integer DEFAULT 0) RETURNS TABLE(join_result text, join_attempt_id bigint, join_queue_id integer, join_requested_queue_id integer)
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -3652,8 +3652,8 @@ BEGIN
     FOR _try IN 1..3 LOOP
         INSERT INTO call_center.cc_member_attempt (domain_id, channel, state, queue_id, member_call_id, weight,
                                                    destination, queue_params, queue_type)
-        VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, 0,
-                jsonb_build_object('thread_id', _thread_id), call_center.cc_queue_params(_queue), _queue.type)
+        VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, _priority,
+                '{}'::jsonb, call_center.cc_queue_params(_queue), _queue.type)
         ON CONFLICT (domain_id, member_call_id) WHERE channel = 'email' AND leaving_at IS NULL DO NOTHING
         RETURNING id, queue_id INTO _attempt_id, _attempt_queue;
 
