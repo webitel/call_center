@@ -317,6 +317,7 @@ DECLARE
     _resources integer[];
     _groups integer[];
     _comms integer[];
+    _reserved integer[];
 BEGIN
     IF NOT pg_try_advisory_xact_lock(132132117) THEN
         RAISE EXCEPTION 'LOCK';
@@ -421,7 +422,10 @@ BEGIN
             CONTINUE WHEN ROW(_before.sticky_agent_id, _before.sticky_until, _before.weight)
                 IS DISTINCT FROM ROW(_after.sticky_agent_id, _after.sticky_until, _after.weight);
         END IF;
-        PERFORM call_center.cc_email_apply_distributed(_ids[i], _queues[i], _agents[i]);
+        -- The same exclusions as in the selection: agents reserved before this pair.
+        _reserved := array_remove(_agents[1:i - 1], NULL);
+        PERFORM call_center.cc_email_apply_distributed(_ids[i], _queues[i], _agents[i],
+            array_fill(_ids[i], ARRAY[cardinality(_reserved)]), _reserved);
     END LOOP;
 END;
 $$;
