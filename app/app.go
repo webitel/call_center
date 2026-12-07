@@ -47,7 +47,6 @@ type App struct {
 	newStore       func() store.Store
 	cluster        cluster.Cluster
 	engine         engine.Engine
-	emailDist      *engine.EmailDistributor
 	dialing        queue.Dialing
 	GrpcServer     *GrpcServer
 	agentManager   agent_manager.AgentManager
@@ -151,24 +150,17 @@ func New(options ...string) (outApp *App, outErr error) {
 	app.callManager = call_manager.NewCallManager(app.GetInstanceId(), app.Cluster().ServiceDiscovery(), app.MQ, app.Log)
 	app.callManager.Start()
 
-	app.engine = engine.NewEngine(app, *app.id, app.Store, app.Config().QueueSettings.EnableOmnichannel,
-		app.Config().QueueSettings.PollingInterval, app.Log)
-	app.engine.Start()
-
-	// Email polls in a separate transaction; lifecycle and events are required before enablement.
+	// Email queues join the same cycle only when enabled; lifecycle and events are required first.
+	emailQueueBatch := 0
 	if qs := app.Config().EmailSettings; qs.EmailDistribution {
-		settings := engine.EmailDistributorSettings{
-			Interval:         qs.EmailDistributionInterval,
-			QueueBatch:       qs.EmailDistributionQueueBatch,
-			LockTimeout:      qs.EmailDistributionLockTimeout,
-			StatementTimeout: qs.EmailDistributionStatementTimeout,
+		if qs.EmailDistributionQueueBatch <= 0 {
+			return nil, errors.New("email distribution: queue batch must be positive")
 		}
-		if err := settings.Validate(); err != nil {
-			return nil, err
-		}
-		app.emailDist = engine.NewEmailDistributor(app.Store.Member(), settings, app.Log)
-		app.emailDist.Start()
+		emailQueueBatch = qs.EmailDistributionQueueBatch
 	}
+	app.engine = engine.NewEngine(app, *app.id, app.Store, app.Config().QueueSettings.EnableOmnichannel,
+		emailQueueBatch, app.Config().QueueSettings.PollingInterval, app.Log)
+	app.engine.Start()
 
 	app.agentManager = agent_manager.NewAgentManager(app.GetInstanceId(), app.Store, app.MQ, app.Log)
 	app.agentManager.SetHookAutoOfflineAgent(app.hookAutoOfflineAgent)
@@ -221,10 +213,6 @@ func (app *App) Shutdown() {
 
 	if app.cluster != nil {
 		app.cluster.Stop()
-	}
-
-	if app.emailDist != nil {
-		app.emailDist.Stop()
 	}
 
 	if app.engine != nil {

@@ -28,6 +28,52 @@ AS $$
     SELECT 10
 $$;
 
+-- Web presence, as the generic distribution requires for queue types from 6.
+CREATE OR REPLACE FUNCTION call_center.cc_email_web_present(_user_id bigint)
+    RETURNS boolean
+    LANGUAGE sql
+    STABLE
+AS $$
+    SELECT EXISTS (SELECT 1 FROM directory.wbt_user_presence p
+                   WHERE p.user_id = _user_id AND p.status = 'web' AND p.open > 0)
+$$;
+
+CREATE OR REPLACE FUNCTION call_center.cc_email_queue_candidates(
+    _queue_id integer, _agent_id integer DEFAULT NULL, _extra_allowed boolean DEFAULT false)
+    RETURNS TABLE (agent_id integer, team_id integer, used_slots integer, email_count integer,
+                   last_offering_at timestamp with time zone, used_base integer, used_extra integer,
+                   extra_email_count integer, slot_type text)
+    LANGUAGE sql
+    STABLE
+AS $$
+    SELECT a.id, a.team_id, c.used_slots, c.base_limit, ch.last_offering_at,
+           c.used_base, c.used_extra, c.extra_limit, c.slot_type
+    FROM call_center.cc_queue q
+             JOIN call_center.cc_agent a
+                  ON a.domain_id = q.domain_id AND (q.team_id IS NULL OR a.team_id = q.team_id)
+             JOIN call_center.cc_agent_channel ch ON ch.agent_id = a.id AND ch.channel = 'email'
+             LEFT JOIN call_center.cc_online_skills os ON os.id = a.status_id
+             CROSS JOIN LATERAL call_center.cc_email_agent_capacity(a.id, _extra_allowed) c
+    WHERE q.id = _queue_id AND q.type = 11 AND q.enabled
+      AND (_agent_id IS NULL OR a.id = _agent_id)
+      AND a.status = 'online' AND ch.online AND call_center.cc_email_web_present(a.user_id)
+      AND 'email' = ANY (a.allow_channels)
+      AND c.slot_type IS NOT NULL
+      AND EXISTS (
+          SELECT 1
+          FROM call_center.cc_queue_skill qs
+                   JOIN call_center.cc_skill_in_agent sia ON sia.skill_id = qs.skill_id
+          WHERE qs.queue_id = q.id AND qs.enabled
+            AND sia.agent_id = a.id AND sia.enabled
+            AND sia.capacity BETWEEN qs.min_capacity AND qs.max_capacity
+            AND (a.status_id IS NULL OR os.is_system IS TRUE OR EXISTS (
+                SELECT 1 FROM call_center.cc_skills_in_online_skills sp
+                WHERE sp.online_skill_id = a.status_id AND sp.skill_id = sia.skill_id
+            ))
+      )
+    ORDER BY c.used_slots, ch.last_offering_at NULLS FIRST, a.id
+$$;
+
 CREATE OR REPLACE FUNCTION call_center.cc_email_sticky_prepare(
     _queue call_center.cc_queue, _candidates integer[], _limit integer, _attempt_id bigint DEFAULT NULL)
     RETURNS boolean
@@ -83,7 +129,7 @@ BEGIN
                   NOT _q.sticky_agent
                   OR NOT call_center.cc_email_agent_assignable(_q.id, w.sticky_agent_id)
                   OR NOT coalesce(ag.email_count > 0 OR (w.email_extra_allowed AND ag.extra_email_count > 0), false)
-                  OR (NOT _ignore AND NOT coalesce(ag.status = 'online' AND ch.online, false))
+                  OR (NOT _ignore AND NOT coalesce(ag.status = 'online' AND ch.online AND call_center.cc_email_web_present(ag.user_id), false))
                   OR (_wait > 0 AND w.sticky_until <= _now)
                   OR _wait <= 0
               )))
@@ -100,7 +146,7 @@ BEGIN
             _candidate := NULL; -- R1/R2, no automatic Thread lookup or priority change.
         ELSE
             SELECT call_center.cc_email_agent_assignable(_q.id, ag.id), c.has_slot_type,
-                   ag.status = 'online' AND coalesce(ch.online, false), c.slot_type
+                   ag.status = 'online' AND coalesce(ch.online, false) AND call_center.cc_email_web_present(ag.user_id), c.slot_type
             INTO _eligible, _configured, _online, _slot
             FROM call_center.cc_agent ag
                      CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _att.email_extra_allowed) c
@@ -153,11 +199,11 @@ AS $$
                    OR NOT call_center.cc_email_agent_assignable(_queue.id, _candidate)
                    OR NOT coalesce(a.email_count > 0 OR (_extra_allowed AND a.extra_email_count > 0), false)
                    AS cancelled,
-               (NOT p.ignore_status AND NOT coalesce(a.status = 'online' AND ch.online, false))
+               (NOT p.ignore_status AND NOT coalesce(a.status = 'online' AND ch.online AND call_center.cc_email_web_present(a.user_id), false))
                    OR (p.wait_sec > 0 AND _until <= clock_timestamp())
                    OR (p.wait_sec = 0 AND (
                        _until < transaction_timestamp()
-                       OR NOT coalesce(a.status = 'online' AND ch.online, false)
+                       OR NOT coalesce(a.status = 'online' AND ch.online AND call_center.cc_email_web_present(a.user_id), false)
                        OR NOT EXISTS (SELECT 1 FROM call_center.cc_email_agent_capacity(a.id, _extra_allowed) c
                                       WHERE c.slot_type IS NOT NULL)
                    )) AS expired
@@ -256,60 +302,6 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION call_center.cc_email_distribute_queue_status(
-    _domain_id bigint, _calendar_id integer, _queue_id integer)
-    RETURNS TABLE (calendar_state text, result text)
-    LANGUAGE plpgsql
-    STABLE
-AS $$
-BEGIN
-    calendar_state := call_center.cc_email_queue_calendar(_domain_id, _calendar_id);
-    IF calendar_state <> 'open' THEN
-        result := 'calendar_' || calendar_state;
-    ELSIF NOT EXISTS (
-        SELECT 1 FROM call_center.cc_queue_skill qs
-        WHERE qs.queue_id = _queue_id AND qs.enabled
-    ) THEN
-        result := 'no_skills';
-    ELSIF NOT EXISTS (
-        SELECT 1 FROM call_center.cc_email_queue_candidates(_queue_id, NULL, true)
-    ) THEN
-        result := 'no_agent';
-    END IF;
-    RETURN NEXT;
-END;
-$$;
-
-CREATE OR REPLACE VIEW call_center.cc_email_distribute_stage_1 AS
-SELECT q.id,
-       q.type,
-       q.domain_id,
-       q.team_id,
-       t.strategy AS team_strategy,
-       q.priority,
-       q.calendar_id,
-       q.sticky_agent,
-       call_center.cc_email_sticky_wait_sec(q.payload) AS sticky_agent_sec,
-       s.calendar_state,
-       s.result,
-       s.calendar_state = 'open' AND s.result IS DISTINCT FROM 'no_skills' AS can_prepare_sticky,
-       s.result IS NULL AS can_distribute
-FROM call_center.cc_queue q
-         LEFT JOIN call_center.cc_team t ON t.id = q.team_id
-         CROSS JOIN LATERAL call_center.cc_email_distribute_queue_status(q.domain_id, q.calendar_id, q.id) s
-WHERE q.type = 11 AND q.enabled
-  AND (EXISTS (
-      SELECT 1 FROM call_center.cc_member_attempt a
-      WHERE a.queue_id = q.id AND a.domain_id = q.domain_id AND a.queue_type = 11
-        AND a.channel = 'email' AND a.state = 'waiting'
-        AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.sticky_agent_id IS NULL
-  ) OR EXISTS (
-      SELECT 1 FROM call_center.cc_member_attempt a
-      WHERE a.queue_id = q.id AND a.domain_id = q.domain_id AND a.queue_type = 11
-        AND a.channel = 'email' AND a.state = 'waiting'
-        AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.sticky_agent_id IS NOT NULL
-  ));
-
 CREATE OR REPLACE FUNCTION call_center.cc_email_agent_strategy_refresh(
     _agent_id integer, _taken_at timestamp with time zone DEFAULT NULL)
     RETURNS void
@@ -339,11 +331,6 @@ BEGIN
     IF coalesce(_attempt_id, 0) <= 0 OR coalesce(_queue_id, 0) <= 0 OR coalesce(_agent_id, 0) <= 0 THEN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'email distribution: positive attempt, queue and agent IDs are required';
     END IF;
-    IF NOT pg_try_advisory_xact_lock(1162690889, 1) THEN
-        RETURN QUERY SELECT 'busy'::text, NULL::integer, NULL::bigint, NULL::integer;
-        RETURN;
-    END IF;
-
     IF call_center.cc_email_try_assign(_attempt_id, _queue_id, _agent_id) THEN
         PERFORM call_center.cc_email_agent_strategy_refresh(_agent_id);
         RETURN QUERY SELECT 'assigned'::text, _queue_id, _attempt_id, _agent_id;
