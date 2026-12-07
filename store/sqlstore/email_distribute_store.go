@@ -12,24 +12,6 @@ import (
 	"github.com/webitel/call_center/model"
 )
 
-// EmailDistribute runs cc_email_distribute in a short transaction; maxDuration lets the cycle
-// commit its work before the timeouts, which only guard against a stuck cycle.
-func (s *SqlMemberStore) EmailDistribute(ctx context.Context, queueBatch int, maxDuration, lockTimeout, statementTimeout time.Duration) ([]*model.EmailDistributeResult, *model.AppError) {
-	var res []*model.EmailDistributeResult
-	err := s.inEmailCycleTx(ctx, lockTimeout, statementTimeout, func(ex gorp.SqlExecutor) error {
-		_, err := ex.Select(&res, `select result, queue_id, attempt_id, agent_id
-from call_center.cc_email_distribute(:QueueBatch::int4, make_interval(secs => :MaxSec::float8))`,
-			map[string]any{"QueueBatch": queueBatch, "MaxSec": maxDuration.Seconds()})
-		return err
-	})
-	if err != nil {
-		return nil, model.NewAppError("SqlMemberStore.EmailDistribute", model.EmailDistributeErrorId(emailCycleOutcome(ctx, err)), nil,
-			err.Error(), extractCodeFromErr(err))
-	}
-
-	return res, nil
-}
-
 // EmailLifecycleWatch runs cc_email_lifecycle_watch like a distribution cycle; maxDuration lets it commit in time.
 func (s *SqlMemberStore) EmailLifecycleWatch(ctx context.Context, batch int, maxDuration, lockTimeout, statementTimeout time.Duration) (*model.EmailLifecycleResult, *model.AppError) {
 	var res model.EmailLifecycleResult

@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"errors"
+	"math/rand"
+	"sync"
 	"time"
 
 	"github.com/webitel/wlog"
@@ -109,5 +111,70 @@ func (w *EmailLifecycleWatcher) Watch() bool {
 	} else {
 		w.log.Debug("email lifecycle cycle", fields...)
 	}
+	return true
+}
+
+// emailWarnEvery limits repeated warnings about one misconfigured queue or failing cycles.
+const emailWarnEvery = 5 * time.Minute
+
+// emailMaxBackoff caps the pause after failed cycles, which doubles from twice the polling interval.
+const emailMaxBackoff = time.Minute
+
+func validateEmailCycle(name string, interval, lockTimeout, statementTimeout time.Duration) error {
+	if interval < time.Millisecond || lockTimeout < time.Millisecond || statementTimeout < time.Millisecond {
+		return errors.New(name + ": interval and timeouts must be at least 1ms")
+	}
+	if lockTimeout >= statementTimeout {
+		return errors.New(name + ": lock timeout must be less than statement timeout")
+	}
+	return nil
+}
+
+// emailWarner rate-limits repeated warnings by key.
+type emailWarner struct {
+	mu     sync.Mutex
+	warned map[string]time.Time
+}
+
+// runEmailCycles keeps its own loop instead of utils.Watcher to back off after failed cycles only.
+func runEmailCycles(stop <-chan struct{}, interval time.Duration, cycle func() bool) {
+	var backoff time.Duration
+	delay := interval
+	for {
+		t := time.NewTimer(delay)
+		select {
+		case <-stop:
+			t.Stop()
+			return
+		case <-t.C:
+		}
+
+		if cycle() {
+			backoff, delay = 0, interval
+			continue
+		}
+		// Up to 10% less at random, so the nodes do not retry together; never below the interval.
+		backoff = nextEmailBackoff(backoff, interval)
+		delay = max(backoff-time.Duration(rand.Int63n(int64(backoff)/10+1)), interval)
+	}
+}
+
+func nextEmailBackoff(prev, interval time.Duration) time.Duration {
+	if prev == 0 {
+		prev = interval
+	}
+	return min(2*prev, max(emailMaxBackoff, interval))
+}
+
+func (w *emailWarner) shouldWarn(key string, now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if last, ok := w.warned[key]; ok && now.Sub(last) < emailWarnEvery {
+		return false
+	}
+	if w.warned == nil {
+		w.warned = make(map[string]time.Time)
+	}
+	w.warned[key] = now
 	return true
 }

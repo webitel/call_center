@@ -44,7 +44,7 @@ type QueueStore interface {
 }
 
 type MemberStore interface {
-	ReserveMembersByNode(nodeId string, enableOmnichannel bool) (int64, *model.AppError)
+	ReserveMembersByNode(nodeId string, enableOmnichannel bool, emailQueueBatch int) (int64, *model.AppError)
 	UnReserveMembersByNode(nodeId, cause string) (int64, *model.AppError)
 
 	GetActiveMembersAttempt(nodeId string) ([]*model.MemberAttempt, *model.AppError)
@@ -61,9 +61,6 @@ type MemberStore interface {
 	DistributeOutboundCall(node, callId string, vars map[string]string, userId int64, params *model.QueueDumpParams) (*model.InboundCallAgent, *model.AppError)
 	// DistributeEmailToQueue puts an email-service Thread into an Inbound Email Queue.
 	DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinAttempt, *model.AppError)
-	// EmailDistribute runs one Email distribution cycle in its own transaction; the cycle stops
-	// itself after maxDuration and keeps its assignments.
-	EmailDistribute(ctx context.Context, queueBatch int, maxDuration, lockTimeout, statementTimeout time.Duration) ([]*model.EmailDistributeResult, *model.AppError)
 	// EmailLifecycleWatch runs one lifecycle watcher cycle of due Email deadlines in its own transaction.
 	EmailLifecycleWatch(ctx context.Context, batch int, maxDuration, lockTimeout, statementTimeout time.Duration) (*model.EmailLifecycleResult, *model.AppError)
 	// EmailAttemptCommand runs one Email attempt command in its own transaction under lockTimeout.
