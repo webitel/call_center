@@ -2636,58 +2636,146 @@ $$;
 
 CREATE PROCEDURE call_center.cc_distribute(IN disable_omnichannel boolean)
     LANGUAGE plpgsql
-    AS $$begin
-    if NOT pg_try_advisory_xact_lock(132132117) then
-        raise exception 'LOCK';
-end if;
+AS $$
+BEGIN
+    CALL call_center.cc_distribute(disable_omnichannel, 0);
+END;
+$$;
 
-with dis as MATERIALIZED (
-select x.*, a.team_id
-from call_center.cc_sys_distribute(disable_omnichannel) x (agent_id int, queue_id int, bucket_id int, ins bool, id int8, resource_id int,
-                                                           resource_group_id int, comm_idx int)
-       left join call_center.cc_agent a on a.id= x.agent_id
-  )
-       , ins as (
-        insert into call_center.cc_member_attempt (channel, member_id, queue_id, resource_id, agent_id, bucket_id, destination,
-                                                   communication_idx, member_call_id, team_id, resource_group_id, domain_id, import_id, sticky_agent_id, queue_params, queue_type)
-            select case when q.type = 7 then 'task' else 'call' end, --todo
-                   dis.id,
-                   dis.queue_id,
-                   dis.resource_id,
-                   dis.agent_id,
-                   dis.bucket_id,
-                   jsonb_set(x, '{type,channel}'::text[], to_jsonb(c.channel::text)) || jsonb_build_object('name', m.name),
-                   dis.comm_idx,
-                   uuid_generate_v4(),
-                   dis.team_id,
-                   dis.resource_group_id,
-                   q.domain_id,
-                   m.import_id,
-                   case when q.type = 5 and q.sticky_agent and m.agent_id notnull then dis.agent_id end,
-                   call_center.cc_queue_params(q),
-                   q.type
-            from dis
-                     inner join call_center.cc_queue q on q.id = dis.queue_id
-                     inner join call_center.cc_member m on m.id = dis.id
-                     inner join lateral jsonb_extract_path(m.communications, (dis.comm_idx)::text) x on true
-                     left join call_center.cc_communication c on c.id = (x->'type'->'id')::int
-            where dis.ins
-    )
-update call_center.cc_member_attempt a
-set agent_id = t.agent_id,
-    team_id = t.team_id
-  from (
-             select dis.id, dis.agent_id, dis.team_id
-             from dis
-                      inner join call_center.cc_agent a on a.id = dis.agent_id
-                      left join call_center.cc_queue q on q.id = dis.queue_id
-             where not dis.ins is true
-               and (q.type is null or q.type in (6, 7, 9) or not exists(select 1 from call_center.cc_calls cc where cc.user_id = a.user_id and cc.hangup_at isnull ))
-         ) t
-where t.id = a.id
-  and a.agent_id isnull;
 
-end;
+--
+-- Name: cc_distribute(boolean, integer); Type: PROCEDURE; Schema: call_center; Owner: -
+--
+
+CREATE PROCEDURE call_center.cc_distribute(IN disable_omnichannel boolean, IN email_queue_batch integer)
+    LANGUAGE plpgsql
+AS $$
+DECLARE
+    _email_queues integer[] := '{}';
+    _last_queue integer;
+    _queue_id integer;
+    _q call_center.cc_queue;
+    _before call_center.cc_member_attempt;
+    _after call_center.cc_member_attempt;
+    _agents integer[];
+    _queues integer[];
+    _buckets integer[];
+    _ins boolean[];
+    _ids bigint[];
+    _resources integer[];
+    _groups integer[];
+    _comms integer[];
+    _reserved integer[];
+BEGIN
+    IF NOT pg_try_advisory_xact_lock(132132117) THEN
+        RAISE EXCEPTION 'LOCK';
+    END IF;
+
+    -- Without Email only the one-argument C function is used, so a cc_sql 1.4 rollback keeps working.
+    IF coalesce(email_queue_batch, 0) > 0 THEN
+        -- Sticky upkeep for a few queues per cycle; the cursor continues the walk in the next cycle.
+        INSERT INTO call_center.cc_email_distribution_cursor(singleton) VALUES (true) ON CONFLICT DO NOTHING;
+        SELECT c.last_queue_id INTO _last_queue FROM call_center.cc_email_distribution_cursor c WHERE c.singleton FOR UPDATE;
+        FOR _q IN
+            SELECT q.* FROM call_center.cc_queue q
+            WHERE q.type = 11 AND q.enabled AND EXISTS (
+                SELECT 1 FROM call_center.cc_member_attempt a
+                WHERE a.queue_id = q.id AND a.channel = 'email' AND a.state = 'waiting'
+                  AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.sticky_agent_id IS NOT NULL)
+            ORDER BY (q.id <= _last_queue), q.id LIMIT 16
+        LOOP
+            PERFORM call_center.cc_email_sticky_prepare(_q, ARRAY[]::integer[], least(email_queue_batch, 128), NULL);
+            _queue_id := _q.id;
+        END LOOP;
+        IF _queue_id IS NOT NULL THEN
+            UPDATE call_center.cc_email_distribution_cursor c SET last_queue_id = _queue_id WHERE c.singleton;
+        END IF;
+
+        SELECT array_agg(x.agent_id), array_agg(x.queue_id), array_agg(x.bucket_id), array_agg(x.ins), array_agg(x.id),
+               array_agg(x.resource_id), array_agg(x.resource_group_id), array_agg(x.comm_idx)
+        INTO _agents, _queues, _buckets, _ins, _ids, _resources, _groups, _comms
+        FROM call_center.cc_sys_distribute(disable_omnichannel, email_queue_batch)
+            x (agent_id int, queue_id int, bucket_id int, ins bool, id int8, resource_id int, resource_group_id int, comm_idx int);
+        SELECT coalesce(array_agg(q.id), '{}') INTO _email_queues
+        FROM call_center.cc_queue q WHERE q.id = ANY (_queues) AND q.type = 11;
+    ELSE
+        SELECT array_agg(x.agent_id), array_agg(x.queue_id), array_agg(x.bucket_id), array_agg(x.ins), array_agg(x.id),
+               array_agg(x.resource_id), array_agg(x.resource_group_id), array_agg(x.comm_idx)
+        INTO _agents, _queues, _buckets, _ins, _ids, _resources, _groups, _comms
+        FROM call_center.cc_sys_distribute(disable_omnichannel)
+            x (agent_id int, queue_id int, bucket_id int, ins bool, id int8, resource_id int, resource_group_id int, comm_idx int);
+    END IF;
+
+    with dis as MATERIALIZED (
+    select x.*, a.team_id
+    from unnest(_agents, _queues, _buckets, _ins, _ids, _resources, _groups, _comms)
+             x (agent_id, queue_id, bucket_id, ins, id, resource_id, resource_group_id, comm_idx)
+           left join call_center.cc_agent a on a.id= x.agent_id
+    where not x.queue_id = any (_email_queues)
+      )
+           , ins as (
+            insert into call_center.cc_member_attempt (channel, member_id, queue_id, resource_id, agent_id, bucket_id, destination,
+                                                       communication_idx, member_call_id, team_id, resource_group_id, domain_id, import_id, sticky_agent_id, queue_params, queue_type)
+                select case when q.type = 7 then 'task' else 'call' end, --todo
+                       dis.id,
+                       dis.queue_id,
+                       dis.resource_id,
+                       dis.agent_id,
+                       dis.bucket_id,
+                       jsonb_set(x, '{type,channel}'::text[], to_jsonb(c.channel::text)) || jsonb_build_object('name', m.name),
+                       dis.comm_idx,
+                       uuid_generate_v4(),
+                       dis.team_id,
+                       dis.resource_group_id,
+                       q.domain_id,
+                       m.import_id,
+                       case when q.type = 5 and q.sticky_agent and m.agent_id notnull then dis.agent_id end,
+                       call_center.cc_queue_params(q),
+                       q.type
+                from dis
+                         inner join call_center.cc_queue q on q.id = dis.queue_id
+                         inner join call_center.cc_member m on m.id = dis.id
+                         inner join lateral jsonb_extract_path(m.communications, (dis.comm_idx)::text) x on true
+                         left join call_center.cc_communication c on c.id = (x->'type'->'id')::int
+                where dis.ins
+        )
+    update call_center.cc_member_attempt a
+    set agent_id = t.agent_id,
+        team_id = t.team_id
+      from (
+                 select dis.id, dis.agent_id, dis.team_id
+                 from dis
+                          inner join call_center.cc_agent a on a.id = dis.agent_id
+                          left join call_center.cc_queue q on q.id = dis.queue_id
+                 where not dis.ins is true
+                   and (q.type is null or q.type in (6, 7, 9) or not exists(select 1 from call_center.cc_calls cc where cc.user_id = a.user_id and cc.hangup_at isnull ))
+             ) t
+    where t.id = a.id
+      and a.agent_id isnull;
+
+    -- Email pairs: slot, offering and Sticky are applied by the Email SQL.
+    FOR i IN 1 .. coalesce(cardinality(_ids), 0) LOOP
+        CONTINUE WHEN _ins[i] OR NOT _queues[i] = ANY (_email_queues);
+        SELECT a.* INTO _before FROM call_center.cc_member_attempt a
+        WHERE a.id = _ids[i] AND a.queue_id = _queues[i] AND a.queue_type = 11 AND a.channel = 'email'
+          AND a.state = 'waiting' AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.email_slot_type IS NULL;
+        CONTINUE WHEN NOT FOUND;
+        IF _before.sticky_agent_id IS NOT NULL THEN
+            SELECT q.* INTO _q FROM call_center.cc_queue q
+            WHERE q.id = _before.queue_id AND q.domain_id = _before.domain_id AND q.type = 11 AND q.enabled;
+            CONTINUE WHEN NOT FOUND;
+            PERFORM call_center.cc_email_sticky_prepare(_q, ARRAY[_agents[i]], 1, _before.id);
+            SELECT a.* INTO _after FROM call_center.cc_member_attempt a WHERE a.id = _before.id;
+            -- Sticky state changed after the selection: the letter waits for the next cycle.
+            CONTINUE WHEN ROW(_before.sticky_agent_id, _before.sticky_until, _before.weight)
+                IS DISTINCT FROM ROW(_after.sticky_agent_id, _after.sticky_until, _after.weight);
+        END IF;
+        -- The same exclusions as in the selection: agents reserved before this pair.
+        _reserved := array_remove(_agents[1:i - 1], NULL);
+        PERFORM call_center.cc_email_apply_distributed(_ids[i], _queues[i], _agents[i],
+            array_fill(_ids[i], ARRAY[cardinality(_reserved)]), _reserved);
+    END LOOP;
+END;
 $$;
 
 
@@ -4036,226 +4124,6 @@ $$;
 
 
 --
--- Name: cc_email_distribute(integer, interval); Type: FUNCTION; Schema: call_center; Owner: -
---
-
-CREATE FUNCTION call_center.cc_email_distribute(_queue_batch integer, _max_duration interval)
-    RETURNS TABLE (result text, queue_id integer, attempt_id bigint, agent_id integer)
-    LANGUAGE plpgsql
-AS $$
-DECLARE
-    _deadline timestamp with time zone := clock_timestamp() + _max_duration;
-    _prep_deadline timestamp with time zone := clock_timestamp() + _max_duration / 4;
-    _last_queue integer;
-    _queue_start integer;
-    _queue_id integer;
-    _status record;
-    _pair record;
-    _applied record;
-    _q call_center.cc_queue;
-    _before call_center.cc_member_attempt;
-    _after call_center.cc_member_attempt;
-    _queue_ids integer[];
-    _queue_limits integer[];
-    _assigned_queues integer[] := '{}';
-    _assigned_counts integer[] := '{}';
-    _skip bigint[] := '{}';
-    _failed_attempts bigint[] := '{}';
-    _failed_agents integer[] := '{}';
-    _prepared bigint[] := '{}';
-    _batch_agents integer[];
-    _batch_attempts bigint[];
-    _pos integer;
-    _count_pos integer;
-    _failed boolean;
-    _selected boolean;
-    _reselect boolean;
-    _progress boolean;
-    _timed_out boolean := false;
-BEGIN
-    IF coalesce(_queue_batch, 0) <= 0 OR _max_duration IS NULL OR _max_duration <= interval '0' THEN
-        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'email distribute: positive batch and duration are required';
-    END IF;
-    IF NOT pg_try_advisory_xact_lock(1162690889, 1) THEN
-        RETURN QUERY SELECT 'busy'::text, NULL::integer, NULL::bigint, NULL::integer;
-        RETURN;
-    END IF;
-    INSERT INTO call_center.cc_email_distribution_cursor(singleton) VALUES (true) ON CONFLICT DO NOTHING;
-    SELECT c.last_queue_id INTO _last_queue
-    FROM call_center.cc_email_distribution_cursor c WHERE c.singleton FOR UPDATE SKIP LOCKED;
-    IF NOT FOUND THEN
-        RETURN QUERY SELECT 'busy'::text, NULL::integer, NULL::bigint, NULL::integer;
-        RETURN;
-    END IF;
-
-    <<work>>
-    BEGIN
-        -- Diagnostics do not depend on the bounded maintenance cursor.
-        FOR _status IN
-            SELECT s.id, s.result FROM call_center.cc_email_distribute_stage_1 s
-            WHERE s.result IS NOT NULL ORDER BY s.id
-        LOOP
-            IF clock_timestamp() >= _deadline THEN
-                _timed_out := true;
-                EXIT work;
-            END IF;
-            RETURN QUERY SELECT _status.result::text, _status.id::integer, NULL::bigint, NULL::integer;
-        END LOOP;
-
-        FOR _status IN
-            SELECT s.id FROM call_center.cc_email_distribute_stage_1 s
-            JOIN call_center.cc_queue q ON q.id = s.id
-            WHERE s.can_prepare_sticky
-              AND jsonb_typeof(q.payload -> 'email_auto_release_sec') <> 'null'
-              AND call_center.cc_email_payload_sec(q.payload, 'email_auto_release_sec') IS NULL
-            ORDER BY s.id
-        LOOP
-            IF clock_timestamp() >= _deadline THEN
-                _timed_out := true;
-                EXIT work;
-            END IF;
-            RETURN QUERY SELECT 'payload_invalid'::text, _status.id::integer, NULL::bigint, NULL::integer;
-        END LOOP;
-
-        _queue_start := _last_queue;
-        FOR _queue_id IN
-            SELECT s.id FROM call_center.cc_email_distribute_stage_1 s
-            WHERE s.can_prepare_sticky ORDER BY (s.id <= _queue_start), s.id
-        LOOP
-            EXIT WHEN clock_timestamp() >= _prep_deadline;
-            _last_queue := _queue_id;
-            SELECT q.* INTO _q FROM call_center.cc_queue q
-            WHERE q.id = _queue_id AND q.type = 11 AND q.enabled;
-            CONTINUE WHEN NOT FOUND;
-            PERFORM call_center.cc_email_sticky_prepare(_q, ARRAY[]::integer[], least(_queue_batch, 128), NULL);
-        END LOOP;
-
-        LOOP
-            _progress := false;
-            <<selection>>
-            LOOP
-                IF clock_timestamp() >= _deadline THEN
-                    _timed_out := true;
-                    EXIT work;
-                END IF;
-                SELECT coalesce(array_agg(s.id ORDER BY s.id), '{}'::integer[]),
-                       coalesce(array_agg(_queue_batch - coalesce(_assigned_counts[
-                           array_position(_assigned_queues, s.id)], 0) ORDER BY s.id), '{}'::integer[])
-                INTO _queue_ids, _queue_limits
-                FROM call_center.cc_email_distribute_stage_1 s
-                WHERE s.can_distribute
-                  AND coalesce(_assigned_counts[array_position(_assigned_queues, s.id)], 0) < _queue_batch;
-                EXIT work WHEN cardinality(_queue_ids) = 0;
-
-                _selected := false;
-                _reselect := false;
-                _batch_agents := '{}';
-                _batch_attempts := '{}';
-                FOR _pair IN
-                    SELECT c.* FROM call_center.cc_sys_distribute_email(_queue_ids, _queue_limits, _skip, _failed_attempts, _failed_agents) c
-                LOOP
-                    -- Apply the whole selected batch; the budget is checked before the next C call.
-                    _selected := true;
-                    _pos := array_position(_queue_ids, _pair.queue_id);
-                    IF coalesce(_pair.agent_id, 0) <= 0 OR coalesce(_pair.id, 0) <= 0 OR _pos IS NULL
-                       OR _pair.ins IS DISTINCT FROM false OR _pair.bucket_id IS NOT NULL
-                       OR _pair.resource_id IS NOT NULL OR _pair.resource_group_id IS NOT NULL OR _pair.comm_idx IS NOT NULL
-                       OR _pair.agent_id = ANY (_batch_agents) OR _pair.id = ANY (_batch_attempts)
-                       OR _pair.id = ANY (_skip) OR _queue_limits[_pos] <= 0
-                       OR EXISTS (SELECT 1 FROM unnest(_failed_attempts, _failed_agents) f(attempt_id, agent_id)
-                           WHERE f.attempt_id = _pair.id AND f.agent_id = _pair.agent_id) THEN
-                        RAISE EXCEPTION USING ERRCODE = 'XX000', MESSAGE = 'email distribute: invalid shared distributor result';
-                    END IF;
-                    _batch_agents := array_append(_batch_agents, _pair.agent_id);
-                    _batch_attempts := array_append(_batch_attempts, _pair.id);
-                    _queue_limits[_pos] := _queue_limits[_pos] - 1;
-
-                    SELECT a.* INTO _before
-                    FROM call_center.cc_member_attempt a
-                    JOIN call_center.cc_queue q ON q.id = a.queue_id AND q.domain_id = a.domain_id
-                    WHERE a.id = _pair.id AND a.queue_id = _pair.queue_id AND q.type = 11 AND q.enabled
-                      AND a.queue_type = 11 AND a.channel = 'email' AND a.state = 'waiting'
-                      AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.email_slot_type IS NULL;
-                    _failed := NOT FOUND;
-                    IF NOT _failed AND _before.sticky_agent_id IS NOT NULL THEN
-                        SELECT q.* INTO _q FROM call_center.cc_queue q
-                        WHERE q.id = _before.queue_id AND q.domain_id = _before.domain_id AND q.type = 11 AND q.enabled;
-                        _failed := NOT FOUND;
-                        IF NOT _failed THEN
-                            PERFORM call_center.cc_email_sticky_prepare(_q, ARRAY[_pair.agent_id], 1, _pair.id);
-                            SELECT a.* INTO _after FROM call_center.cc_member_attempt a
-                            WHERE a.id = _before.id AND a.queue_id = _before.queue_id AND a.domain_id = _before.domain_id
-                              AND a.queue_type = 11 AND a.channel = 'email' AND a.state = 'waiting'
-                              AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.email_slot_type IS NULL;
-                            _failed := NOT FOUND;
-                            -- The helper's boolean is not a mutation flag.
-                            IF NOT _failed AND ROW(_before.sticky_agent_id, _before.sticky_until, _before.weight)
-                                IS DISTINCT FROM ROW(_after.sticky_agent_id, _after.sticky_until, _after.weight) THEN
-                                IF NOT _pair.id = ANY (_prepared) THEN
-                                    _prepared := array_append(_prepared, _pair.id);
-                                    _reselect := true;
-                                    EXIT;
-                                END IF;
-                                _failed := true;
-                            END IF;
-                        END IF;
-                    END IF;
-
-                    IF NOT _failed THEN
-                        SELECT a.* INTO STRICT _applied
-                        FROM call_center.cc_email_apply_distributed(_pair.id, _pair.queue_id, _pair.agent_id, _failed_attempts, _failed_agents) a;
-                        IF _applied.result = 'assigned' AND _applied.queue_id = _pair.queue_id
-                           AND _applied.attempt_id = _pair.id AND _applied.agent_id = _pair.agent_id THEN
-                            _count_pos := array_position(_assigned_queues, _pair.queue_id);
-                            IF _count_pos IS NULL THEN
-                                _assigned_queues := array_append(_assigned_queues, _pair.queue_id);
-                                _assigned_counts := array_append(_assigned_counts, 1);
-                            ELSE
-                                _assigned_counts[_count_pos] := _assigned_counts[_count_pos] + 1;
-                            END IF;
-                            _progress := true;
-                            RETURN QUERY SELECT 'assigned'::text, _pair.queue_id::integer, _pair.id::bigint, _pair.agent_id::integer;
-                            CONTINUE;
-                        ELSIF _applied.result IS DISTINCT FROM 'no_agent'
-                           OR _applied.queue_id IS DISTINCT FROM _pair.queue_id
-                           OR _applied.attempt_id IS DISTINCT FROM _pair.id OR _applied.agent_id IS NOT NULL THEN
-                            RAISE EXCEPTION USING ERRCODE = 'XX000', MESSAGE = 'email distribute: invalid assignment adapter result';
-                        END IF;
-                    END IF;
-                    IF _failed THEN
-                        IF NOT _pair.id = ANY (_skip) THEN
-                            _skip := array_append(_skip, _pair.id);
-                            _progress := true;
-                        END IF;
-                    ELSIF NOT EXISTS (SELECT 1 FROM unnest(_failed_attempts, _failed_agents) f(attempt_id, agent_id)
-                        WHERE f.attempt_id = _pair.id AND f.agent_id = _pair.agent_id) THEN
-                        _failed_attempts := array_append(_failed_attempts, _pair.id);
-                        _failed_agents := array_append(_failed_agents, _pair.agent_id);
-                        _progress := true;
-                    END IF;
-                    RETURN QUERY SELECT 'no_agent'::text, _pair.queue_id::integer, _pair.id::bigint, NULL::integer;
-                END LOOP;
-                IF NOT _selected THEN
-                    FOREACH _queue_id IN ARRAY _queue_ids LOOP
-                        RETURN QUERY SELECT 'no_agent'::text, _queue_id, NULL::bigint, NULL::integer;
-                    END LOOP;
-                    EXIT work;
-                END IF;
-                EXIT selection WHEN NOT _reselect;
-            END LOOP selection;
-            EXIT WHEN NOT _progress;
-        END LOOP;
-    END work;
-
-    UPDATE call_center.cc_email_distribution_cursor c SET last_queue_id = _last_queue WHERE c.singleton;
-    IF _timed_out OR clock_timestamp() >= _deadline THEN
-        RETURN QUERY SELECT 'time_limit'::text, NULL::integer, NULL::bigint, NULL::integer;
-    END IF;
-END;
-$$;
-
-
---
 -- Name: cc_email_lifecycle_watch(integer, interval); Type: FUNCTION; Schema: call_center; Owner: -
 --
 
@@ -4563,6 +4431,20 @@ $$;
 
 
 --
+-- Name: cc_email_web_present(bigint); Type: FUNCTION; Schema: call_center; Owner: -
+--
+
+CREATE FUNCTION call_center.cc_email_web_present(_user_id bigint)
+    RETURNS boolean
+    LANGUAGE sql
+    STABLE
+AS $$
+    SELECT EXISTS (SELECT 1 FROM directory.wbt_user_presence p
+                   WHERE p.user_id = _user_id AND p.status = 'web' AND p.open > 0)
+$$;
+
+
+--
 -- Name: cc_email_queue_calendar(bigint, integer); Type: FUNCTION; Schema: call_center; Owner: -
 --
 
@@ -4619,7 +4501,7 @@ AS $$
              CROSS JOIN LATERAL call_center.cc_email_agent_capacity(a.id, _extra_allowed) c
     WHERE q.id = _queue_id AND q.type = 11 AND q.enabled
       AND (_agent_id IS NULL OR a.id = _agent_id)
-      AND a.status = 'online' AND ch.online
+      AND a.status = 'online' AND ch.online AND call_center.cc_email_web_present(a.user_id)
       AND 'email' = ANY (a.allow_channels)
       AND c.slot_type IS NOT NULL
       AND EXISTS (
@@ -5711,11 +5593,11 @@ AS $$
                    OR NOT call_center.cc_email_agent_assignable(_queue.id, _candidate)
                    OR NOT coalesce(a.email_count > 0 OR (_extra_allowed AND a.extra_email_count > 0), false)
                    AS cancelled,
-               (NOT p.ignore_status AND NOT coalesce(a.status = 'online' AND ch.online, false))
+               (NOT p.ignore_status AND NOT coalesce(a.status = 'online' AND ch.online AND call_center.cc_email_web_present(a.user_id), false))
                    OR (p.wait_sec > 0 AND _until <= clock_timestamp())
                    OR (p.wait_sec = 0 AND (
                        _until < transaction_timestamp()
-                       OR NOT coalesce(a.status = 'online' AND ch.online, false)
+                       OR NOT coalesce(a.status = 'online' AND ch.online AND call_center.cc_email_web_present(a.user_id), false)
                        OR NOT EXISTS (SELECT 1 FROM call_center.cc_email_agent_capacity(a.id, _extra_allowed) c
                                       WHERE c.slot_type IS NOT NULL)
                    )) AS expired
@@ -5786,7 +5668,7 @@ BEGIN
                   NOT _q.sticky_agent
                   OR NOT call_center.cc_email_agent_assignable(_q.id, w.sticky_agent_id)
                   OR NOT coalesce(ag.email_count > 0 OR (w.email_extra_allowed AND ag.extra_email_count > 0), false)
-                  OR (NOT _ignore AND NOT coalesce(ag.status = 'online' AND ch.online, false))
+                  OR (NOT _ignore AND NOT coalesce(ag.status = 'online' AND ch.online AND call_center.cc_email_web_present(ag.user_id), false))
                   OR (_wait > 0 AND w.sticky_until <= _now)
                   OR _wait <= 0
               )))
@@ -5803,7 +5685,7 @@ BEGIN
             _candidate := NULL; -- R1/R2, no automatic Thread lookup or priority change.
         ELSE
             SELECT call_center.cc_email_agent_assignable(_q.id, ag.id), c.has_slot_type,
-                   ag.status = 'online' AND coalesce(ch.online, false), c.slot_type
+                   ag.status = 'online' AND coalesce(ch.online, false) AND call_center.cc_email_web_present(ag.user_id), c.slot_type
             INTO _eligible, _configured, _online, _slot
             FROM call_center.cc_agent ag
                      CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _att.email_extra_allowed) c
@@ -13864,7 +13746,7 @@ CREATE OR REPLACE VIEW call_center.cc_distribute_stage_1 AS
                    FROM mem) m
              JOIN call_center.cc_queue q_1 ON ((q_1.id = m.queue_id)))
              LEFT JOIN call_center.cc_bucket_in_queue cbiq ON (((cbiq.queue_id = m.queue_id) AND (cbiq.bucket_id = m.bucket_id))))
-          WHERE ((m.member_waiting > 0) AND q_1.enabled AND (q_1.type > 0) AND (NOT COALESCE(((q_1.payload -> 'manual_distribution'::text))::boolean, false)) AND ((cbiq.bucket_id IS NULL) OR (NOT cbiq.disabled)))
+          WHERE ((m.member_waiting > 0) AND q_1.enabled AND (q_1.type > 0) AND (q_1.type <> 11) AND (NOT COALESCE(((q_1.payload -> 'manual_distribution'::text))::boolean, false)) AND ((cbiq.bucket_id IS NULL) OR (NOT cbiq.disabled)))
           GROUP BY q_1.domain_id, q_1.id, q_1.calendar_id, q_1.type, m.op
          LIMIT 1024
         ), calend AS MATERIALIZED (
@@ -13964,8 +13846,37 @@ CREATE OR REPLACE VIEW call_center.cc_distribute_stage_1 AS
              LEFT JOIN used ON ((used.resource_id = cor.id)))
           WHERE (cor.enabled AND ((cor.last_error_at IS NULL) OR (cor.last_error_at <= (now() - ((cor.failure_dial_delay || ' s'::text))::interval))) AND ((cor."limit" - COALESCE(used.cnt, 0)) > 0))
           GROUP BY l_1.queue_id
+        ), email_queues AS MATERIALIZED (
+         SELECT q_1.id,
+            q_1.type,
+            q_1.team_id,
+            q_1.domain_id,
+            q_1.priority,
+            w.cnt,
+            w.min_wt
+           FROM (call_center.cc_queue q_1
+             CROSS JOIN LATERAL ( WITH cand AS MATERIALIZED (
+                         SELECT c.agent_id,
+                            c.slot_type
+                           FROM call_center.cc_email_queue_candidates(q_1.id, NULL::integer, true) c(agent_id, team_id, used_slots, email_count, last_offering_at, used_base, used_extra, extra_email_count, slot_type)
+                        )
+                 SELECT (count(*))::integer AS cnt,
+                    min((EXTRACT(epoch FROM a.joined_at))::bigint) FILTER (WHERE (EXISTS ( SELECT 1
+                           FROM cand
+                          WHERE (((cand.slot_type = 'base'::text) OR a.email_extra_allowed) AND ((r.candidate_id IS NULL) OR (cand.agent_id = r.candidate_id)))))) AS min_wt
+                   FROM (call_center.cc_member_attempt a
+                     CROSS JOIN LATERAL ( SELECT r0.candidate_id
+                           FROM call_center.cc_email_sticky_route(q_1.*, a.sticky_agent_id, a.email_extra_allowed, a.sticky_until, COALESCE(a.weight, 0)) r0(candidate_id, priority)
+                          WHERE (a.sticky_agent_id IS NOT NULL)
+                        UNION ALL
+                         SELECT NULL::integer
+                          WHERE (a.sticky_agent_id IS NULL)) r)
+                  WHERE ((a.queue_id = q_1.id) AND ((a.channel)::text = 'email'::text) AND ((a.state)::text = 'waiting'::text) AND (a.agent_id IS NULL) AND (a.leaving_at IS NULL) AND (a.email_slot_type IS NULL))) w)
+          WHERE ((q_1.type = 11) AND q_1.enabled AND (w.min_wt IS NOT NULL) AND (call_center.cc_email_queue_calendar(q_1.domain_id, q_1.calendar_id) = 'open'::text))
+          ORDER BY q_1.priority DESC, w.min_wt, q_1.id
+         LIMIT 1024
         )
- SELECT q.id,
+ ( SELECT q.id,
     q.type,
     (q.strategy)::smallint AS strategy,
     q.team_id,
@@ -13996,7 +13907,27 @@ CREATE OR REPLACE VIEW call_center.cc_distribute_stage_1 AS
            FROM call_center.cc_member_attempt a
           WHERE ((a.queue_id = q.id) AND ((a.state)::text <> 'leaving'::text))) l ON ((q.lim > 0)))
   WHERE ((q.type = 7) OR ((q.type = ANY (ARRAY[1, 6, 9])) AND ((NOT q.ignore_calendar) OR calend.in_calendar OR (calend.in_calendar IS NULL))) OR ((q.type = 8) AND (GREATEST(((q.lim - COALESCE(l.usage, (0)::bigint)))::integer, 0) > 0)) OR ((q.type = 5) AND (NOT q.op)) OR (q.op AND (q.type = ANY (ARRAY[2, 3, 4, 5])) AND (r.* IS NOT NULL)))
-  ORDER BY q.domain_id, q.priority DESC, q.op;
+  ORDER BY q.domain_id, q.priority DESC, q.op)
+UNION ALL
+ SELECT e.id,
+    (11)::smallint AS type,
+    (0)::smallint AS strategy,
+    e.team_id,
+    ARRAY[ROW(NULL::integer, e.cnt, false)::call_center.cc_sys_distribute_bucket] AS buckets,
+    NULL::call_center.cc_sys_distribute_type[] AS types,
+    NULL::call_center.cc_sys_distribute_resource[] AS resources,
+    NULL::integer[] AS offset_ids,
+    NULL::integer AS lim,
+    e.domain_id,
+    e.priority,
+    false AS sticky_agent,
+    NULL::integer AS sticky_agent_sec,
+    false AS recall_calendar,
+    false AS wait_between_retries_desc,
+    false AS strict_circuit,
+    false AS ins,
+    e.min_wt
+   FROM email_queues e;
 
 
 --
@@ -15739,61 +15670,6 @@ ALTER TABLE ONLY call_center.system_settings
     ADD CONSTRAINT systemc_settings_wbt_domain_dc_fk FOREIGN KEY (domain_id) REFERENCES directory.wbt_domain(dc) ON DELETE CASCADE;
 
 
-CREATE FUNCTION call_center.cc_email_distribute_queue_status(
-    _domain_id bigint, _calendar_id integer, _queue_id integer)
-    RETURNS TABLE (calendar_state text, result text)
-    LANGUAGE plpgsql
-    STABLE
-AS $$
-BEGIN
-    calendar_state := call_center.cc_email_queue_calendar(_domain_id, _calendar_id);
-    IF calendar_state <> 'open' THEN
-        result := 'calendar_' || calendar_state;
-    ELSIF NOT EXISTS (
-        SELECT 1 FROM call_center.cc_queue_skill qs
-        WHERE qs.queue_id = _queue_id AND qs.enabled
-    ) THEN
-        result := 'no_skills';
-    ELSIF NOT EXISTS (
-        SELECT 1 FROM call_center.cc_email_queue_candidates(_queue_id, NULL, true)
-    ) THEN
-        result := 'no_agent';
-    END IF;
-    RETURN NEXT;
-END;
-$$;
-
-CREATE VIEW call_center.cc_email_distribute_stage_1 AS
-SELECT q.id,
-       q.type,
-       q.domain_id,
-       q.team_id,
-       t.strategy AS team_strategy,
-       q.priority,
-       q.calendar_id,
-       q.sticky_agent,
-       call_center.cc_email_sticky_wait_sec(q.payload) AS sticky_agent_sec,
-       s.calendar_state,
-       s.result,
-       s.calendar_state = 'open' AND s.result IS DISTINCT FROM 'no_skills' AS can_prepare_sticky,
-       s.result IS NULL AS can_distribute
-FROM call_center.cc_queue q
-         LEFT JOIN call_center.cc_team t ON t.id = q.team_id
-         CROSS JOIN LATERAL call_center.cc_email_distribute_queue_status(q.domain_id, q.calendar_id, q.id) s
-WHERE q.type = 11 AND q.enabled
-  AND (EXISTS (
-      SELECT 1 FROM call_center.cc_member_attempt a
-      WHERE a.queue_id = q.id AND a.domain_id = q.domain_id AND a.queue_type = 11
-        AND a.channel = 'email' AND a.state = 'waiting'
-        AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.sticky_agent_id IS NULL
-  ) OR EXISTS (
-      SELECT 1 FROM call_center.cc_member_attempt a
-      WHERE a.queue_id = q.id AND a.domain_id = q.domain_id AND a.queue_type = 11
-        AND a.channel = 'email' AND a.state = 'waiting'
-        AND a.agent_id IS NULL AND a.leaving_at IS NULL AND a.sticky_agent_id IS NOT NULL
-  ));
-
-
 CREATE FUNCTION call_center.cc_email_agent_strategy_refresh(
     _agent_id integer, _taken_at timestamp with time zone DEFAULT NULL)
     RETURNS void
@@ -15828,11 +15704,6 @@ BEGIN
     IF coalesce(_attempt_id, 0) <= 0 OR coalesce(_queue_id, 0) <= 0 OR coalesce(_agent_id, 0) <= 0 THEN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'email distribution: positive attempt, queue and agent IDs are required';
     END IF;
-    IF NOT pg_try_advisory_xact_lock(1162690889, 1) THEN
-        RETURN QUERY SELECT 'busy'::text, NULL::integer, NULL::bigint, NULL::integer;
-        RETURN;
-    END IF;
-
     IF call_center.cc_email_try_assign(_attempt_id, _queue_id, _agent_id, _failed_attempt_ids, _failed_agent_ids) THEN
         PERFORM call_center.cc_email_agent_strategy_refresh(_agent_id);
         RETURN QUERY SELECT 'assigned'::text, _queue_id, _attempt_id, _agent_id;

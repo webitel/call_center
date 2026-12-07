@@ -62,17 +62,14 @@ type QueueSettings struct {
 
 // EmailSettings configures the Email distribution, lifecycle and snapshot publisher.
 type EmailSettings struct {
-	EmailDistribution                 bool          `json:"email_distribution" flag:"email_distribution|0|Assign Inbound Email Queue attempts to agents" env:"EMAIL_DISTRIBUTION"`
-	EmailDistributionInterval         time.Duration `json:"email_distribution_interval" flag:"email_distribution_interval|1s|Email distribution polling interval" env:"EMAIL_DISTRIBUTION_INTERVAL"`
-	EmailDistributionQueueBatch       int           `json:"email_distribution_queue_batch" flag:"email_distribution_queue_batch|50|Maximum Email assignments per queue in one cycle" env:"EMAIL_DISTRIBUTION_QUEUE_BATCH"`
-	EmailDistributionLockTimeout      time.Duration `json:"email_distribution_lock_timeout" flag:"email_distribution_lock_timeout|1s|Lock timeout of an Email distribution cycle" env:"EMAIL_DISTRIBUTION_LOCK_TIMEOUT"`
-	EmailDistributionStatementTimeout time.Duration `json:"email_distribution_statement_timeout" flag:"email_distribution_statement_timeout|10s|Statement timeout of an Email distribution cycle" env:"EMAIL_DISTRIBUTION_STATEMENT_TIMEOUT"`
-	EmailLifecycle                    bool          `json:"email_lifecycle" flag:"email_lifecycle|0|Run the Email lifecycle watcher of auto-release and deadlines" env:"EMAIL_LIFECYCLE"`
-	EmailLifecycleInterval            time.Duration `json:"email_lifecycle_interval" flag:"email_lifecycle_interval|1s|Email lifecycle watcher polling interval" env:"EMAIL_LIFECYCLE_INTERVAL"`
-	EmailLifecycleBatch               int           `json:"email_lifecycle_batch" flag:"email_lifecycle_batch|100|Maximum due Email attempts of each kind in one cycle" env:"EMAIL_LIFECYCLE_BATCH"`
-	EmailLifecycleLockTimeout         time.Duration `json:"email_lifecycle_lock_timeout" flag:"email_lifecycle_lock_timeout|1s|Lock timeout of an Email lifecycle cycle" env:"EMAIL_LIFECYCLE_LOCK_TIMEOUT"`
-	EmailLifecycleStatementTimeout    time.Duration `json:"email_lifecycle_statement_timeout" flag:"email_lifecycle_statement_timeout|10s|Statement timeout of an Email lifecycle cycle" env:"EMAIL_LIFECYCLE_STATEMENT_TIMEOUT"`
-	EmailCommandLockTimeout           time.Duration `json:"email_command_lock_timeout" flag:"email_command_lock_timeout|1s|Lock timeout of an Email attempt command" env:"EMAIL_COMMAND_LOCK_TIMEOUT"`
+	EmailDistribution              bool          `json:"email_distribution" flag:"email_distribution|0|Assign Inbound Email Queue attempts to agents" env:"EMAIL_DISTRIBUTION"`
+	EmailDistributionQueueBatch    int           `json:"email_distribution_queue_batch" flag:"email_distribution_queue_batch|50|Maximum Email assignments per queue in one cycle" env:"EMAIL_DISTRIBUTION_QUEUE_BATCH"`
+	EmailLifecycle                 bool          `json:"email_lifecycle" flag:"email_lifecycle|0|Run the Email lifecycle watcher of auto-release and deadlines" env:"EMAIL_LIFECYCLE"`
+	EmailLifecycleInterval         time.Duration `json:"email_lifecycle_interval" flag:"email_lifecycle_interval|1s|Email lifecycle watcher polling interval" env:"EMAIL_LIFECYCLE_INTERVAL"`
+	EmailLifecycleBatch            int           `json:"email_lifecycle_batch" flag:"email_lifecycle_batch|100|Maximum due Email attempts of each kind in one cycle" env:"EMAIL_LIFECYCLE_BATCH"`
+	EmailLifecycleLockTimeout      time.Duration `json:"email_lifecycle_lock_timeout" flag:"email_lifecycle_lock_timeout|1s|Lock timeout of an Email lifecycle cycle" env:"EMAIL_LIFECYCLE_LOCK_TIMEOUT"`
+	EmailLifecycleStatementTimeout time.Duration `json:"email_lifecycle_statement_timeout" flag:"email_lifecycle_statement_timeout|10s|Statement timeout of an Email lifecycle cycle" env:"EMAIL_LIFECYCLE_STATEMENT_TIMEOUT"`
+	EmailCommandLockTimeout        time.Duration `json:"email_command_lock_timeout" flag:"email_command_lock_timeout|1s|Lock timeout of an Email attempt command" env:"EMAIL_COMMAND_LOCK_TIMEOUT"`
 
 	// Snapshots of Email attempts for email-service.
 	EmailAttemptPublisher               bool          `json:"email_attempt_publisher" flag:"email_attempt_publisher|0|Publish Email attempt snapshots to email-service" env:"EMAIL_ATTEMPT_PUBLISHER"`

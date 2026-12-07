@@ -69,26 +69,6 @@ type EmailJoinAttempt struct {
 	QueueId   int32 `db:"queue_id"`
 }
 
-// Rows of one Email distribution cycle; queue, attempt and agent depend on Result.
-const (
-	EmailDistributeAssigned        = "assigned"
-	EmailDistributeBusy            = "busy"
-	EmailDistributeNoAgent         = "no_agent"
-	EmailDistributeNoSkills        = "no_skills"
-	EmailDistributeCalendarClosed  = "calendar_closed"
-	EmailDistributeCalendarInvalid = "calendar_invalid"
-	EmailDistributeTimeLimit       = "time_limit"
-	// The Queue is served with auto-release off: payload.email_auto_release_sec is not an integer 0…2147483647.
-	EmailDistributePayloadInvalid = "payload_invalid"
-)
-
-type EmailDistributeResult struct {
-	Result    string `db:"result"`
-	QueueId   *int32 `db:"queue_id"`
-	AttemptId *int64 `db:"attempt_id"`
-	AgentId   *int32 `db:"agent_id"`
-}
-
 // Failure kinds of an Email distribution cycle, kept at the end of the AppError id.
 const (
 	EmailDistributeLockTimeout      = "lock_timeout"
@@ -96,18 +76,8 @@ const (
 	EmailDistributeContextTimeout   = "context_timeout"
 	EmailDistributeError            = "error"
 
-	emailDistributeErrorId = "store.sql_member.email_distribute."
-	emailLifecycleErrorId  = "store.sql_member.email_lifecycle."
+	emailLifecycleErrorId = "store.sql_member.email_lifecycle."
 )
-
-func EmailDistributeErrorId(outcome string) string {
-	return emailDistributeErrorId + outcome
-}
-
-// EmailDistributeOutcome tells the failure kind of an EmailDistribute error.
-func EmailDistributeOutcome(err *AppError) string {
-	return emailCycleOutcome(err, emailDistributeErrorId)
-}
 
 func EmailLifecycleErrorId(outcome string) string {
 	return emailLifecycleErrorId + outcome

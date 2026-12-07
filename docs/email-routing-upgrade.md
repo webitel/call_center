@@ -2,7 +2,7 @@
 
 ## EM-24 status-sync upgrade
 
-Use a matching five-array `cc_sql` 1.5 binary and the SQL files from this EM-24
+Use a matching `cc_sql` 1.5 binary and the SQL files from this EM-24
 release. Stop Email writers on all nodes and keep distribution, lifecycle and
 snapshot publisher flags off throughout the upgrade.
 
@@ -58,7 +58,7 @@ For an upgrade from EM-21, after resolving the extension source state below:
 2. Install the matching `cc_sql` 1.5 binary and version SQL atomically, reconnect
    callers, then update the extension in a fresh connection as described below.
 3. Apply shared prepare, validate and runtime from this release in that
-   order. The original EM-21 files target the previous three-array interface.
+   order. The original EM-21 files lack the EM-23 pair predicate.
 4. Apply `store/sqlstore/migration/26.dev/email_attempt_lifecycle.sql` with
    `ON_ERROR_STOP` outside an enclosing transaction: the file commits its own
    transactions. On failure keep writers stopped.
@@ -83,10 +83,10 @@ Use the files from this release. Identify the source extension/catalog first:
 
 - `cc_sql` 1.4: install the matching binary and version SQL, reconnect callers,
   then update to 1.5 before shared preparation.
-- `cc_sql` 1.5 with the old three-array Email signature: use a separately reviewed
-  schema conversion or an isolated development rebuild. Updating 1.5 to itself
-  does not replace its catalog entry.
-- `cc_sql` 1.5 with the five-array signature: verify the matching binary and
+- `cc_sql` 1.5 of an earlier build (without `cc_sys_distribute(boolean, integer)`):
+  with `email_distribution` off, update to 1.4 and back to 1.5; updating 1.5 to
+  itself does not replace its catalog entry.
+- `cc_sql` 1.5 with `cc_sys_distribute(boolean, integer)`: verify the matching binary and
   catalog prerequisites; no extension version update is needed.
 
 Order for an existing EM-21 database starting with `cc_sql` 1.4:
@@ -94,7 +94,7 @@ Order for an existing EM-21 database starting with `cc_sql` 1.4:
 | # | Step | Notes |
 |---|---|---|
 | 1 | Install `cc_sql` 1.5: binary, control file, version SQL | Every PostgreSQL server of the database; see atomic replacement below |
-| 2 | `ALTER EXTENSION cc_sql UPDATE TO '1.5'` | In a fresh connection; registers `cc_sys_distribute_email` |
+| 2 | `ALTER EXTENSION cc_sql UPDATE TO '1.5'` | In a fresh connection; registers `cc_sys_distribute(boolean, integer)`. A database with an earlier 1.5 build: `UPDATE TO '1.4'`, then `'1.5'` |
 | 3 | `email_shared_distributor_prepare.sql` | Own transaction |
 | 4 | `email_shared_distributor_validate.sql` | After step 3 commits, outside a transaction |
 | 5 | `email_shared_distributor_runtime.sql` | Last; own transaction |
@@ -103,14 +103,16 @@ Order for an existing EM-21 database starting with `cc_sql` 1.4:
 - Before step 1 stop Email writers on all nodes and keep `email_distribution`
   off. The starting schema must contain the release generic SQL and the EM-21
   prerequisites: routing update, its validation and the address indexes.
-- Files are in `store/sqlstore/migration/26.dev/`; the extension repository keeps
-  identical copies in `webitel/migration/email/`. Apply one copy with
+- Files are in `store/sqlstore/migration/26.dev/`. Apply them with
   `psql -v ON_ERROR_STOP=1 -f`.
 - Prepare and runtime reject a schema with EM-23/EM-24 objects; such a database
   needs the adapted release.
-- Runtime checks the extension-owned five-array Email signature of `cc_sql` 1.5
-  and the prepared objects, including `cc_email_pair_available`, then replaces
-  `cc_email_distribute`, then drops `cc_email_agent_head(integer, bigint[])` and
+- Runtime checks that `cc_sql` 1.5 and the prepared objects exist (with
+  `cc_email_pair_available`), defines
+  `cc_distribute(boolean, integer)` (the one-argument form calls it without
+  Email, so older nodes keep working), adds queue type 11 to
+  `cc_distribute_stage_1`, drops `cc_email_distribute` with its stage 1, then drops
+  `cc_email_agent_head(integer, bigint[])` and
   the cursor column `last_agent_id` without CASCADE. The Sticky-maintenance
   position `last_queue_id` is kept. An error rolls back only the runtime step.
 - Each file can be repeated on the EM-21 schema. After runtime do not apply
@@ -141,8 +143,11 @@ resuming callers. Repeat on every server that can host the database.
 
 ### Rollback
 
-`cc_sql--1.5--1.4.sql` only drops `cc_sys_distribute_email`. It restores neither
-the old binary nor the old `cc_email_distribute`, head function or agent cursor
+Before `UPDATE TO '1.4'` turn `email_distribution` off on all nodes: without
+Email, `cc_distribute` uses only `cc_sys_distribute(boolean)`.
+`cc_sql--1.5--1.4.sql` only drops the two-argument `cc_sys_distribute`. It
+restores neither the old
+binary nor the old `cc_email_distribute`, head function or agent cursor
 column; returning to the old allocator needs a reviewed compatible set of them.
 Do not replay old routing SQL blindly and do not delete attempts or outbox rows
 as a shortcut. Stop callers and reconnect sessions for any binary replacement.
@@ -152,13 +157,13 @@ as a shortcut. Stop callers and reconnect sessions for any binary replacement.
 - High is temporarily 10 (`cc_email_high_priority()`); existing priorities are
   not rewritten.
 - Check the actual `cc_team.strategy` strings: unknown names use the default
-  `last_offering_at` branch; Email also accepts `longest-idle-time`.
+  `last_offering_at` branch, Email included.
 - The extension workflow's package list is generated from
   `webitel/reusable-configs` (`clang/workflows/postgres/extension.yml.njk`).
   The current generated list includes both 1.4↔1.5 scripts; verify that the
   upstream template preserves them before the next file-sync.
 - Restart, concurrency, performance and other-channel regression checks remain
-  release gates. Verify the final five-array interface on the target PostgreSQL,
+  release gates. Verify the final C interface on the target PostgreSQL,
   TimescaleDB and binary build; historical smoke is not acceptance of this release.
 
 ## EM-21 prerequisites
