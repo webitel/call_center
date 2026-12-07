@@ -997,12 +997,12 @@ into call_center.cc_member_attempt_history (id, domain_id, queue_id, member_id, 
                                 joined_at, leaving_at, agent_call_id, member_call_id, offering_at, reporting_at,
                                 bridged_at, channel, seq, resource_group_id, answered_at, team_id,
 								transferred_at, transferred_agent_id, transferred_attempt_id, parent_id, node_id, form_fields,
-								import_id, variables, offered_agent_ids)
+								import_id, variables, offered_agent_ids, communication_trail)
 select a.id, a.domain_id, a.queue_id, a.member_id, a.weight, a.resource_id, a.result, a.agent_id, a.bucket_id, a.destination,
        a.display, a.description, a.list_communication_id, a.joined_at, a.leaving_at, a.agent_call_id, a.member_call_id,
        a.offering_at, a.reporting_at, a.bridged_at, a.channel, a.seq, a.resource_group_id, a.answered_at, a.team_id,
 	   a.transferred_at, a.transferred_agent_id, a.transferred_attempt_id, a.parent_id, a.node_id, a.form_fields,
-	   a.import_id, a.variables, a.offered_agent_ids
+	   a.import_id, a.variables, a.offered_agent_ids, a.communication_trail
 from del a
 returning id, result`)
 	if err != nil {
@@ -1266,6 +1266,55 @@ from call_center.cc_attempt_flip_next_resource(:AttemptId::int8, :SkippResources
 	if err != nil {
 		return nil, model.NewAppError("SqlMemberStore.FlipResource", "store.sql_member.flip_resource.app_error", nil,
 			err.Error(), http.StatusInternalServerError)
+	}
+
+	return res, nil
+}
+
+// FlipCommunication moves the attempt to the next communication of its member
+// that can be dialed now (sequential communications mode). called tells whether
+// the current communication was dialed: then that call is accounted on the member.
+func (s *SqlMemberStore) FlipCommunication(attemptId int64, tried []int, called bool, maxAttempts uint, perNumbers bool) (*model.AttemptFlipCommunication, *model.AppError) {
+	var res *model.AttemptFlipCommunication
+	err := s.GetMaster().SelectOne(&res, `select x.communication_idx,
+       x.destination,
+       x.resource_id,
+       x.resource_updated_at,
+       x.gateway_updated_at,
+       x.call_id,
+       x.skipped
+from call_center.cc_attempt_flip_next_communication(:AttemptId::int8, :Tried::int[], :Called::bool, :MaxAttempts::int, :PerNumbers::bool)
+    as x(communication_idx int, destination jsonb, resource_id int, resource_updated_at int8, gateway_updated_at int8,
+         call_id varchar, skipped int[])`, map[string]any{
+		"AttemptId":   attemptId,
+		"Tried":       pq.Array(tried),
+		"Called":      called,
+		"MaxAttempts": maxAttempts,
+		"PerNumbers":  perNumbers,
+	})
+	if err != nil {
+		return nil, model.NewAppError("SqlMemberStore.FlipCommunication", "store.sql_member.flip_communication.app_error", nil,
+			fmt.Sprintf("AttemptId=%v %s", attemptId, err.Error()), http.StatusInternalServerError)
+	}
+
+	return res, nil
+}
+
+// SetAttemptNoResources finishes an attempt that dialed nothing because no
+// communication had a free resource. The attempt is not counted on the member,
+// the member is postponed by sleep seconds.
+func (s *SqlMemberStore) SetAttemptNoResources(attemptId int64, sleep uint64) (*model.AttemptLeaving, *model.AppError) {
+	var res *model.AttemptLeaving
+	err := s.GetMaster().SelectOne(&res, `select call_center.cc_view_timestamp(x.last_state_change)::int8 as "timestamp", x.member_stop_cause, x.result
+from call_center.cc_attempt_no_resources(:AttemptId::int8, :Sleep::int)
+    as x (last_state_change timestamptz, member_stop_cause varchar, result varchar)
+where x.last_state_change notnull`, map[string]any{
+		"AttemptId": attemptId,
+		"Sleep":     sleep,
+	})
+	if err != nil {
+		return nil, model.NewAppError("SqlMemberStore.SetAttemptNoResources", "store.sql_member.set_attempt_no_resources.app_error", nil,
+			fmt.Sprintf("AttemptId=%v %s", attemptId, err.Error()), http.StatusInternalServerError)
 	}
 
 	return res, nil
