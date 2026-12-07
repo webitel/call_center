@@ -47,7 +47,6 @@ type App struct {
 	newStore       func() store.Store
 	cluster        cluster.Cluster
 	engine         engine.Engine
-	emailDist      *engine.EmailDistributor
 	emailLifecycle *engine.EmailLifecycleWatcher
 	emailPublisher *engine.EmailPublisher
 	dialing        queue.Dialing
@@ -153,24 +152,18 @@ func New(options ...string) (outApp *App, outErr error) {
 	app.callManager = call_manager.NewCallManager(app.GetInstanceId(), app.Cluster().ServiceDiscovery(), app.MQ, app.Log)
 	app.callManager.Start()
 
+	// Email queues join the same cycle only when enabled; lifecycle and events are required first.
+	emailQueueBatch := 0
+	if qs := app.Config().EmailSettings; qs.EmailDistribution {
+		if qs.EmailDistributionQueueBatch <= 0 {
+			return nil, errors.New("email distribution: queue batch must be positive")
+		}
+		emailQueueBatch = qs.EmailDistributionQueueBatch
+	}
 	app.engine = engine.NewEngine(app, *app.id, app.Store, app.Config().QueueSettings.EnableOmnichannel,
-		app.Config().QueueSettings.PollingInterval, app.Log)
+		emailQueueBatch, app.Config().QueueSettings.PollingInterval, app.Log)
 	app.engine.Start()
 
-	// Email polls in a separate transaction; lifecycle and events are required before enablement.
-	if qs := app.Config().EmailSettings; qs.EmailDistribution {
-		settings := engine.EmailDistributorSettings{
-			Interval:         qs.EmailDistributionInterval,
-			QueueBatch:       qs.EmailDistributionQueueBatch,
-			LockTimeout:      qs.EmailDistributionLockTimeout,
-			StatementTimeout: qs.EmailDistributionStatementTimeout,
-		}
-		if err := settings.Validate(); err != nil {
-			return nil, err
-		}
-		app.emailDist = engine.NewEmailDistributor(app.Store.Member(), settings, app.Log)
-		app.emailDist.Start()
-	}
 	// Releases offers and applies deadlines; off until Workspace can see the transitions.
 	if qs := app.Config().EmailSettings; qs.EmailLifecycle {
 		settings := engine.EmailLifecycleSettings{
@@ -260,9 +253,6 @@ func (app *App) Shutdown() {
 		app.cluster.Stop()
 	}
 
-	if app.emailDist != nil {
-		app.emailDist.Stop()
-	}
 	if app.emailLifecycle != nil {
 		app.emailLifecycle.Stop()
 	}
