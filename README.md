@@ -2,12 +2,10 @@
 
 ### Shared Email distributor
 
-Email assignment uses the shared C algorithm of `cc_sql` 1.5 through a separate
-Email entry, `cc_sys_distribute_email`, in its own transaction. Generic
-`cc_distribute` does not select Email and shares no reservations with it. The
-public `cc_email_distribute(integer, interval)` signature and four result columns
-remain compatible; see [How emails are assigned](#how-emails-are-assigned) and the
-[SQL contract](docs/email-shared-distributor-contract.md).
+Email assignment runs in the generic `cc_distribute` cycle: Email queues are
+queue type 11 in the common stage 1 and stage 2 of `cc_sys_distribute`
+(`cc_sql` 1.5), after calls, chats and tasks, with the same reserved agents. See
+[How emails are assigned](#how-emails-are-assigned).
 
 Apply shared prepare/validate/runtime and lifecycle from this release before
 `email_status_sync.sql` and the Inbox route migration. Follow the
@@ -16,13 +14,14 @@ Status sync keeps the shared selection and metric hooks, adds the Thread lock,
 fallback and snapshot publisher. Clean schema contains the final EM-24 objects.
 
 Priority is a nonnegative int32; High is temporarily 10 until the business value
-is set. Internal and external state stays `waiting`. Generic SQL keeps the
-release definitions; the generic C aggregate no longer counts Email towards the
-busy state of other channels. `Intercept` does not touch Email attempts.
+is set. Internal and external state stays `waiting`. `enable_omnichannel` and web
+presence apply to Email as to queue types from 6: without omnichannel a letter
+in work blocks other channels and vice versa. `Intercept` does not touch Email
+attempts.
 
-EM-23 and EM-24 use the same five-array C entry. Apply/try_assign each have one
-signature with default empty failed-pair arrays. EM-24 keeps the first durable
-route intent, including priority, Sticky agent, Extra permission and initial From.
+Apply/try_assign each have one signature with default empty failed-pair arrays.
+EM-24 keeps the first durable route intent, including priority, Sticky agent,
+Extra permission and initial From.
 Keep distribution and lifecycle flags off
 until the complete compatible release passes its verification.
 
@@ -36,7 +35,7 @@ Existing priority 100 may come from Flow and must not be bulk-rewritten.
 The clean schema retains the known legacy Online login/preset discrepancy.
 Resolve it separately before clean rollout; do not apply unrelated generic
 migrations as an Email fix. Historical allocator checks do not verify the final
-five-array C interface, restart, concurrency or performance. Keep production
+C interface, restart, concurrency or performance. Keep production
 Email flags off until the matching release passes those checks.
 
 `EmailJoinToQueue` accepts `priority` (0–2147483647, default 0), `sticky_agent_id`
@@ -87,73 +86,62 @@ An Inbound Email Queue (queue type 11) receives email-service Threads through
 `EmailJoinToQueue`, called by the `joinQueue` application of `flow_manager`. The
 call creates a new `waiting` Email attempt (`channel = 'email'`) or returns the
 existing active attempt of the Thread, which may already be assigned, and
-returns immediately. Agents are assigned later and asynchronously by the Email
-shared C algorithm through a separate Email transaction.
-`call_center` then keeps the lifecycle of the attempt until it leaves to
-`cc_member_attempt_history`.
+returns immediately. Agents are assigned later and asynchronously by the generic
+distribution cycle. `call_center` then keeps the lifecycle of the attempt until it
+leaves to `cc_member_attempt_history`.
 
 ### How emails are assigned
 
-Every instance runs the Email poller when `email_distribution` is enabled. Each
-cycle calls `call_center.cc_email_distribute` in one short transaction; the
-transaction advisory lock lets one instance work, while others return `busy`.
-Go supplies lock/statement timeouts and a work budget equal to half the statement
-timeout. Disabling Email polling leaves the generic engine unchanged.
+Every instance calls `call_center.cc_distribute` at `polling_interval`; the
+generic advisory lock lets one instance work. With `email_distribution` on, the
+cycle also prepares Sticky letters and passes the Email batch to the same C call
+(`cc_sys_distribute(boolean, integer)`); off, it is the generic cycle only.
 
-Stage 1 reports calendar/configuration outcomes independently of the maintenance
-cursor. Sticky upkeep visits queues with `can_prepare_sticky`, including
-`no_agent`, using a soft quarter-budget threshold and at most
-`min(email_distribution_queue_batch, 128)` actionable updates per visited queue.
-A single SQL operation may exceed that threshold; the outer statement timeout
-remains authoritative. Upkeep may take several cycles.
+Sticky upkeep visits at most 16 queues with waiting Sticky letters per cycle,
+with at most `min(email_distribution_queue_batch, 128)` actionable updates per
+visited queue. Upkeep may take several cycles.
 
 The LOGGED `cc_email_distribution_cursor` retains only the last maintenance
 queue ID (and singleton key). Its position survives call_center restart and is
-updated once with the transaction, including a softly stopped cycle. It neither
+updated once with the transaction. It neither
 orders assignments nor stores operators, attempts or slots. The runtime migration
 removes the old head function and agent cursor after replacing their caller;
 clean schema omits both. PostgreSQL crash/failover durability of the UNLOGGED
 attempt table is unchanged.
 
-`cc_sys_distribute_email` chooses pairs with private per-call reservations.
-Queue order is domain, queue priority descending, the oldest currently
-assignable waiting letter, then queue ID. Effective Sticky, per-letter slot
-permission and cycle skips determine whether a letter may contribute to queue
-age. Blocked Sticky does not gain queue precedence through age alone. Team
-Strategy orders eligible agents; their letter is selected by waiting seconds
+`cc_sys_distribute` chooses Email pairs after the generic ones, with the same
+per-call reservations: an agent gets at most one item per call.
+Queue order is domain, queue priority descending, the oldest waiting letter,
+then queue ID. Team Strategy orders eligible agents; their letter is selected
+by the letter cursor (effective Sticky, base/Extra) by waiting seconds
 from persisted `joined_at` plus effective priority, then `joined_at`/attempt ID.
 The score uses numeric arithmetic. Queue FIFO/LIFO/Strict FIFO do not apply.
 
-The SQL wrapper validates C rows and prepares selected Sticky attempts under
-the existing helper's locks. A routing-field change discards the remainder of
-that C batch and triggers bounded reselection; the helper's boolean is not a
-mutation flag. Only `cc_email_apply_distributed`/`cc_email_try_assign` can apply
+`cc_distribute` prepares selected Sticky attempts under the existing helper's
+locks; a routing-field change leaves the letter for the next cycle. Only `cc_email_apply_distributed`/`cc_email_try_assign` can apply
 the selected pair, with authoritative eligibility/capacity checks and metric
 refresh in the same transaction. C selection itself does not occupy a slot.
 
-`email_distribution_queue_batch` caps successful assignments from each queue
-across the whole cycle. Failed applications add cycle-local attempt/agent pairs;
-other agents may still take the letter, with the last released agent as fallback.
-Vanished rows or repeated Sticky changes skip the attempt for that cycle. Failures
-do not consume the queue limit. Further C calls permit an agent to fill
-several allowed slots. New assignments, skips or failed pairs permit another round; empty
-selection, no progress or exhausted time stops. Failed cycles roll back and
-back off; `busy` and a soft `time_limit` are not failures. The poller keeps no
-local attempt state, and call_center restart does not reset persisted waiting,
-ownership, slots or Sticky deadlines.
+`email_distribution_queue_batch` caps assignments from each queue in one cycle;
+Email picks of one call stop after 100 ms and continue in the next cycle. A letter
+released by an agent goes back to that agent only when no other available agent
+(presence, Sticky, slot, not yet reserved in the call) can take it.
+call_center restart does not reset persisted waiting, ownership, slots or
+Sticky deadlines.
 
 Candidate/capacity calls, effective Sticky and the assignable-age query can
 still scan substantial backlogs. Bounded outputs do not establish bounded work
 or full fairness. EXPLAIN/load/concurrency checks remain step-6 rollout gates.
 
 A queue assigns only while its calendar is open. Missing/invalid calendars or
-no enabled skills keep letters waiting and produce configuration diagnostics.
+no enabled skills keep letters waiting.
 Queue priority remains ahead of age; the shared score applies within the
 selected agent's eligible letters, without a Sticky-first boost.
 
 An agent can take an email of the queue when the agent is:
 
-- `online` with the `email` channel online, and `email` is in `allow_channels`;
+- `online` with the `email` channel online and web presence, and `email` is in
+  `allow_channels`;
 - in the queue team, if the queue has one;
 - holding a matching enabled skill within the capacity range of the queue, also
   allowed by the online skill preset of the agent, if any;
@@ -173,9 +161,9 @@ deadline, read at assignment, so a later change of the queue applies to new
 offers only. An email whose offer expired goes first to another agent and back
 to the same one only when no other agent can take it.
 
-Among eligible agents the configured Team Strategy applies, followed by Email
-`last_offering_at` (NULL first) and agent ID. Unknown Strategy names use the
-shared C default (`last_offering_at`); Email also accepts `longest-idle-time`.
+Among eligible agents the configured Team Strategy applies as for chats, then
+`last_offering_at` (NULL first). For Email `longest-idle-agent` counts idle time
+from `email_idle_since`.
 Take records `last_bridged_at`, and slot transitions refresh idle metrics in the
 same transaction. Assignment locks the agent before
 its Email channel, retains a matching skill pair/online preset, and rechecks
@@ -202,9 +190,12 @@ falls back without a new priority increase.
 For an eligible candidate with a configured slot type, R1–R8 apply:
 
 - Sticky disabled or no candidate: general routing, unchanged priority (R1/R2).
-- Online with online Email channel and a permitted free slot: assign (R3/R6).
-- Online but all permitted slots occupied: wait until timeout (R4/R7).
-- Unavailable and `payload.sticky_ignore_status` absent/false: immediately fall
+- Online with online Email channel, web presence and a permitted free slot:
+  assign (R3/R6).
+- Online but all permitted slots occupied, or busy in another channel without
+  `enable_omnichannel`: wait until timeout (R4/R7).
+- Unavailable (not online, Email channel offline or no web presence) and
+  `payload.sticky_ignore_status` absent/false: immediately fall
   back with `greatest(priority, 10)` (R5). This changes original EM-21, which
   also waited for offline candidates by default.
 - Unavailable and `payload.sticky_ignore_status = true`: wait for online state
@@ -420,11 +411,8 @@ an unfinished email, as for other channels.
 
 | Flag | Environment | Default | Meaning |
 |---|---|---|---|
-| `email_distribution` | `EMAIL_DISTRIBUTION` | `false` | Run isolated Email cycles using shared C selection |
-| `email_distribution_interval` | `EMAIL_DISTRIBUTION_INTERVAL` | `1s` | Pause between cycles |
+| `email_distribution` | `EMAIL_DISTRIBUTION` | `false` | Include Email queues in the distribution cycle |
 | `email_distribution_queue_batch` | `EMAIL_DISTRIBUTION_QUEUE_BATCH` | `50` | Assignments per queue in one cycle |
-| `email_distribution_lock_timeout` | `EMAIL_DISTRIBUTION_LOCK_TIMEOUT` | `1s` | `lock_timeout` of a cycle |
-| `email_distribution_statement_timeout` | `EMAIL_DISTRIBUTION_STATEMENT_TIMEOUT` | `10s` | `statement_timeout` of a cycle |
 | `email_lifecycle` | `EMAIL_LIFECYCLE` | `false` | Run the lifecycle watcher |
 | `email_lifecycle_interval` | `EMAIL_LIFECYCLE_INTERVAL` | `1s` | Pause between watcher cycles |
 | `email_lifecycle_batch` | `EMAIL_LIFECYCLE_BATCH` | `100` | Due attempts of each kind in one cycle |
@@ -440,34 +428,22 @@ an unfinished email, as for other channels.
 | `email_attempt_outbox_command_retention` | `EMAIL_ATTEMPT_OUTBOX_COMMAND_RETENTION` | `720h` | Age of published rows of commands to delete; at least `24h` |
 
 Queue `payload` keys: `email_auto_release_sec` (`0` or unset keeps an offer; an
-invalid value counts as unset and is logged as `payload_invalid`),
+invalid value counts as unset),
 `email_postpone_max_sec` (default 2592000), `sticky_agent_sec` (default 30) and
 `email_sticky_history_sec`; they are whole seconds, and an invalid value of any
 of them counts as unset. Agents have `email_count` and `email_postponed_count`.
 
-Startup fails when a batch is not positive, a duration is below 1 ms, a lock
+Startup fails when Email is on and the queue batch is not positive, a lifecycle
+batch is not positive, a lifecycle or publisher duration is below 1 ms, its lock
 timeout is not below its statement timeout or the publisher lease is not longer
 than its confirm timeout, or the command retention is below 24 hours while the
 publisher is on.
 
-Startup logs include interval, queue batch, the requested half-statement-timeout
-`max_duration` budget, lock timeout and statement timeout. These are configured
-budgets, not evidence of actual SQL/binary versions. A cycle with assignments
-is logged at info level, other cycles at debug level.
-`assigned` counts successful assignments; `no_agent_queues` counts distinct
-positive queue IDs with at least one `no_agent` outcome in that cycle, not
-failed attempts or queues with no operators at all. A queue can have both
-assignments and `no_agent` outcomes and is counted once in `no_agent_queues`.
-Repeated rows do not increase this queue count; missing/invalid IDs are ignored.
-The log also includes calendar/configuration outcomes and cycle latency. A
-queue without enabled skills or with an invalid calendar and a cycle that
-reached its time limit are logged as warnings, a failed cycle as an error with
-its `outcome`: `lock_timeout`, `statement_timeout`, `context_timeout` or
-`error`; each at most once in 5 minutes. After a failed cycle the pause is twice
-the interval and doubles with each next failure up to 1 minute, or the interval
-if it is longer, less up to 10% at random but never below the interval; it
-returns to the interval after the next successful cycle. A skipped busy cycle
-or a reached time limit is not a failure.
+A watcher cycle with transitions is logged at info level, other cycles at debug
+level, with `released`, `processing_timeouts`, `postponed_woken`,
+`postponed_queued`, `offline_returned`, `lock_skipped` and the latency. Warnings
+and failures are logged at most once in 5 minutes; after a failure the watcher
+backs off up to 1 minute.
 
 A watcher cycle with transitions is logged at info level, other cycles at debug
 level, with `released`, `processing_timeouts`, `postponed_woken`,
@@ -498,7 +474,7 @@ the publisher last; while it is off, unpublished snapshots wait in the outbox.
 
 Run the migrations with `PGOPTIONS='-c lock_timeout=5s'` and keep AMQP heartbeats
 enabled. PostgreSQL and service restarts, concurrency and performance remain
-release checks; the former smoke does not verify the final five-array API.
+release checks; the former smoke does not verify the final C interface.
 
 `cc_member_attempt` is an unlogged table. A restart of `call_center` keeps the
 attempts, but a crash or failover of PostgreSQL loses them, together with the

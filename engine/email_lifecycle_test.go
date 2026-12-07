@@ -44,3 +44,14 @@ func TestEmailLifecycleWatch(t *testing.T) {
 		t.Fatal("failed cycle reported as successful or outcome lost")
 	}
 }
+
+func TestEmailWarnerWarnsOncePerPeriod(t *testing.T) {
+	var w emailWarner
+	now := time.Now()
+	if !w.shouldWarn("no_skills:3", now) || w.shouldWarn("no_skills:3", now.Add(time.Minute)) {
+		t.Fatal("repeated warning within the period")
+	}
+	if !w.shouldWarn("no_skills:4", now) || !w.shouldWarn("no_skills:3", now.Add(emailWarnEvery)) {
+		t.Fatal("warning suppressed for another queue or after the period")
+	}
+}

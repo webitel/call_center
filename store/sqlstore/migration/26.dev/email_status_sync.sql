@@ -12,11 +12,10 @@ BEGIN
         JOIN pg_proc p ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid
         WHERE e.extname = 'cc_sql' AND e.extversion = '1.5'
           AND e.extnamespace = 'call_center'::regnamespace
-          AND p.oid = to_regprocedure('call_center.cc_sys_distribute_email(integer[],integer[],bigint[],bigint[],integer[])')
-          AND p.prosrc = 'cc_sys_distribute_email' AND p.proretset
-          AND NOT p.proisstrict AND p.provolatile = 'v' AND p.proparallel = 'u'
+          AND p.oid = to_regprocedure('call_center.cc_sys_distribute(boolean,integer)')
+          AND p.prosrc = 'cc_sys_distribute' AND p.proretset
     ) OR to_regclass('call_center.cc_email_attempt_outbox') IS NULL
-      OR to_regclass('call_center.cc_email_distribute_stage_1') IS NULL
+      OR to_regprocedure('call_center.cc_distribute(boolean,integer)') IS NULL
       OR to_regprocedure('call_center.cc_email_high_priority()') IS NULL
       OR to_regprocedure('call_center.cc_email_pair_available(call_center.cc_member_attempt,integer,integer,bigint[],integer[])') IS NULL
       OR to_regprocedure('call_center.cc_email_agent_strategy_refresh(integer,timestamp with time zone)') IS NULL
