@@ -411,6 +411,27 @@ func (a *Attempt) FlipResource(res *model.AttemptFlipResource) {
 	a.member.MemberCallId = res.CallId
 }
 
+// FlipCommunication switches the attempt to another communication of the
+// member: destination, resource and member call id.
+func (a *Attempt) FlipCommunication(res *model.AttemptFlipCommunication) {
+	a.Lock()
+	a.member.CommunicationIdx = res.CommunicationIdx
+	a.member.Destination = res.Destination
+	a.member.ResourceId = res.ResourceId
+	a.member.ResourceUpdatedAt = res.ResourceUpdatedAt
+	a.member.GatewayUpdatedAt = res.GatewayUpdatedAt
+	a.member.MemberCallId = res.CallId
+	a.communication = model.MemberDestinationFromBytes(res.Destination)
+	a.Unlock()
+}
+
+func (a *Attempt) CommunicationIdx() int {
+	if a.member.CommunicationIdx == nil {
+		return -1
+	}
+	return *a.member.CommunicationIdx
+}
+
 func (a *Attempt) Display() string {
 	if a.communication.Display != nil && *a.communication.Display != "" { // TODO
 		return *a.communication.Display

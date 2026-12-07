@@ -22,15 +22,19 @@ type PredictCallQueueSettings struct {
 	RecordMono bool `json:"record_mono"`
 	RecordAll  bool `json:"record_all"`
 
-	MaxWaitTime            uint16                  `json:"max_wait_time"`
-	WaitBetweenRetries     uint64                  `json:"wait_between_retries"`
-	WaitBetweenRetriesDesc bool                    `json:"wait_between_retries_desc"`
-	MaxAttempts            uint                    `json:"max_attempts"`
-	PerNumbers             bool                    `json:"per_numbers"`
-	OriginateTimeout       uint16                  `json:"originate_timeout"`
-	RetryAbandoned         bool                    `json:"retry_abandoned"`
-	AllowGreetingAgent     bool                    `json:"allow_greeting_agent"`
-	Amd                    *model.QueueAmdSettings `json:"amd"`
+	MaxWaitTime            uint16 `json:"max_wait_time"`
+	WaitBetweenRetries     uint64 `json:"wait_between_retries"`
+	WaitBetweenRetriesDesc bool   `json:"wait_between_retries_desc"`
+	MaxAttempts            uint   `json:"max_attempts"`
+	PerNumbers             bool   `json:"per_numbers"`
+	// SequentialCommunications: одна спроба по черзі набирає всі комунікації
+	// абонента (за priority), доки хтось не відповість. Вимкнено -> одна
+	// комунікація на спробу, як раніше. payload.sequential_communications
+	SequentialCommunications bool                    `json:"sequential_communications"`
+	OriginateTimeout         uint16                  `json:"originate_timeout"`
+	RetryAbandoned           bool                    `json:"retry_abandoned"`
+	AllowGreetingAgent       bool                    `json:"allow_greeting_agent"`
+	Amd                      *model.QueueAmdSettings `json:"amd"`
 
 	// HoldReservedAgent: не звільняти зарезервованого агента на відповіді
 	// абонента, якщо він на цей момент справді вільний. Вимкнено -> поведінка
@@ -92,6 +96,11 @@ func (queue *PredictCallQueue) runPark(attempt *Attempt) {
 		return
 	}
 
+	if queue.SequentialCommunications {
+		queue.runParkSequential(attempt)
+		return
+	}
+
 	retryCounter := 1
 	var dst, callerIdNumber string
 	resourceIds := make([]int, 0, 0)
@@ -112,12 +121,112 @@ retry_:
 
 	attempt.Log("JOINED")
 
+	callRequest := queue.memberCallRequest(attempt, dst, callerIdNumber)
+
+	cleanup := func(err error) {
+		attempt.Log(err.Error())
+		// TODO
+		queue.queueManager.SetAttemptAbandonedWithParams(attempt, queue.MaxAttempts, queue.WaitBetweenRetries, nil)
+		queue.queueManager.LeavingMember(attempt)
+	}
+
+	if err := attempt.resource.Take(attempt.Cancel()); err != nil { // rps
+		cleanup(err)
+		return
+	}
+
+	callRequest.Variables = model.UnionStringMaps(
+		callRequest.Variables,
+		attempt.resource.Variables(),
+		attempt.resource.Gateway().Variables(),
+	)
+
+	attempt.Log("make member call")
+
+	mCall, err := queue.queueManager.callManager.NewCall(callRequest)
+	// mCall, err := queue.NewCallUseResource(callRequest, attempt.resource)
+	if err != nil {
+		cleanup(err)
+		return
+	}
+
+	attempt.Log("make call")
+
+	queue.setupMemberCall(attempt, mCall, callRequest, allowCall)
+
+	attempt.memberChannel = mCall
+	mCall.Invite()
+
+	if queue.waitMemberAnswer(attempt, mCall) {
+		return
+	}
+
+last_:
+
+	if res, ok := attempt.AfterDistributeSchema(); ok {
+		if res.Status == AttemptResultSuccess {
+			queue.queueManager.SetAttemptSuccess(attempt, res.Variables)
+		} else if res.Type == model.SchemaResultTypeRetry && retryCounter < maxRetryCount {
+			resourceIds = append(resourceIds, attempt.resource.Id())
+			flip, err = queue.queueManager.FlipAttemptResource(attempt, resourceIds)
+			if err != nil {
+				attempt.Log(fmt.Sprintf("retry %d, error: %s", retryCounter, err.Error()))
+			}
+
+			retryCounter++
+			attempt.AddVariables(map[string]string{
+				"cc_retry_count": fmt.Sprintf("%d", retryCounter),
+			})
+
+			if err != nil || flip.ResourceId == nil {
+				if lastExec {
+					queue.queueManager.SetAttemptAbandonedWithParams(attempt, attempt.maxAttempts, attempt.waitBetween, res.Variables)
+				} else {
+					lastExec = true
+					attempt.AddVariables(map[string]string{
+						"cc_retry_last": "true",
+					})
+					goto last_
+				}
+			} else {
+				allowCall = flip.AllowCall != nil && *flip.AllowCall
+				if allowCall && res.RetrySleep > 0 && res.RetrySleep < maxRetrySleep {
+					sl := time.Millisecond * time.Duration(res.RetrySleep)
+					attempt.Log(fmt.Sprintf("retry %d sleep %v", retryCounter, sl))
+					c := time.NewTimer(sl)
+
+					select {
+					case <-c.C:
+					case <-attempt.Context.Done():
+						c.Stop()
+					}
+				}
+				goto retry_
+			}
+		} else {
+			queue.queueManager.SetAttemptAbandonedWithParams(attempt, attempt.maxAttempts, attempt.waitBetween, res.Variables)
+		}
+
+		queue.queueManager.LeavingMember(attempt)
+	} else {
+		queue.queueManager.SetAttemptAbandonedWithParams(attempt, queue.MaxAttempts, queue.WaitBetweenRetries, nil)
+		queue.queueManager.LeavingMember(attempt)
+	}
+}
+
+// originateTimeout is the time to wait for the member to answer the current communication.
+func (queue *PredictCallQueue) originateTimeout(attempt *Attempt) uint16 {
+	return queue.OriginateTimeout
+}
+
+// memberCallRequest builds the request for the member leg of the attempt's current communication.
+func (queue *PredictCallQueue) memberCallRequest(attempt *Attempt, dst, callerIdNumber string) *model.CallRequest {
 	callRequest := &model.CallRequest{
 		Id:                attempt.MemberCallId(),
 		Endpoints:         []string{dst},
 		CallerNumber:      attempt.Destination(),
 		CallerName:        attempt.Name(),
-		Timeout:           queue.OriginateTimeout,
+		Timeout:           queue.originateTimeout(attempt),
 		Destination:       attempt.Destination(),
 		OriginationNumber: callerIdNumber,
 		Variables: model.UnionStringMaps(
@@ -175,35 +284,11 @@ retry_:
 		callRequest.Variables["wbt_to_id"] = callRequest.Variables[model.QUEUE_MEMBER_ID_FIELD]
 	}
 
-	cleanup := func(err error) {
-		attempt.Log(err.Error())
-		// TODO
-		queue.queueManager.SetAttemptAbandonedWithParams(attempt, queue.MaxAttempts, queue.WaitBetweenRetries, nil)
-		queue.queueManager.LeavingMember(attempt)
-	}
+	return callRequest
+}
 
-	if err := attempt.resource.Take(attempt.Cancel()); err != nil { // rps
-		cleanup(err)
-		return
-	}
-
-	callRequest.Variables = model.UnionStringMaps(
-		callRequest.Variables,
-		attempt.resource.Variables(),
-		attempt.resource.Gateway().Variables(),
-	)
-
-	attempt.Log("make member call")
-
-	mCall, err := queue.queueManager.callManager.NewCall(callRequest)
-	// mCall, err := queue.NewCallUseResource(callRequest, attempt.resource)
-	if err != nil {
-		cleanup(err)
-		return
-	}
-
-	attempt.Log("make call")
-
+// setupMemberCall sets recording, AMD and the applications of the member leg before it is invited.
+func (queue *PredictCallQueue) setupMemberCall(attempt *Attempt, mCall call_manager.Call, callRequest *model.CallRequest, allowCall bool) {
 	if allowCall {
 
 		if queue.Recordings {
@@ -229,10 +314,12 @@ retry_:
 			},
 		}
 	}
+}
 
-	attempt.memberChannel = mCall
-	mCall.Invite()
-
+// waitMemberAnswer waits for the invited member leg. When a person answers,
+// the call is handed to the agents and true is returned; the attempt is then
+// owned by runOfferingAgents. false means the leg hung up without a person answering.
+func (queue *PredictCallQueue) waitMemberAnswer(attempt *Attempt, mCall call_manager.Call) bool {
 	calling := true
 
 	for calling {
@@ -254,7 +341,7 @@ retry_:
 
 				queue.CallCheckResourceError(attempt.resource, mCall)
 				queue.runOfferingAgents(attempt, mCall)
-				return
+				return true
 			}
 		case <-mCall.HangupChan():
 			calling = false
@@ -262,57 +349,7 @@ retry_:
 	}
 	queue.CallCheckResourceError(attempt.resource, mCall)
 
-last_:
-
-	if res, ok := attempt.AfterDistributeSchema(); ok {
-		if res.Status == AttemptResultSuccess {
-			queue.queueManager.SetAttemptSuccess(attempt, res.Variables)
-		} else if res.Type == model.SchemaResultTypeRetry && retryCounter < maxRetryCount {
-			resourceIds = append(resourceIds, attempt.resource.Id())
-			flip, err = queue.queueManager.FlipAttemptResource(attempt, resourceIds)
-			if err != nil {
-				attempt.Log(fmt.Sprintf("retry %d, error: %s", retryCounter, err.Error()))
-			}
-
-			retryCounter++
-			attempt.AddVariables(map[string]string{
-				"cc_retry_count": fmt.Sprintf("%d", retryCounter),
-			})
-
-			if err != nil || flip.ResourceId == nil {
-				if lastExec {
-					queue.queueManager.SetAttemptAbandonedWithParams(attempt, attempt.maxAttempts, attempt.waitBetween, res.Variables)
-				} else {
-					lastExec = true
-					attempt.AddVariables(map[string]string{
-						"cc_retry_last": "true",
-					})
-					goto last_
-				}
-			} else {
-				allowCall = flip.AllowCall != nil && *flip.AllowCall
-				if allowCall && res.RetrySleep > 0 && res.RetrySleep < maxRetrySleep {
-					sl := time.Millisecond * time.Duration(res.RetrySleep)
-					attempt.Log(fmt.Sprintf("retry %d sleep %v", retryCounter, sl))
-					c := time.NewTimer(sl)
-
-					select {
-					case <-c.C:
-					case <-attempt.Context.Done():
-						c.Stop()
-					}
-				}
-				goto retry_
-			}
-		} else {
-			queue.queueManager.SetAttemptAbandonedWithParams(attempt, attempt.maxAttempts, attempt.waitBetween, res.Variables)
-		}
-
-		queue.queueManager.LeavingMember(attempt)
-	} else {
-		queue.queueManager.SetAttemptAbandonedWithParams(attempt, queue.MaxAttempts, queue.WaitBetweenRetries, nil)
-		queue.queueManager.LeavingMember(attempt)
-	}
+	return false
 }
 
 func (queue *PredictCallQueue) runOfferingAgents(attempt *Attempt, mCall call_manager.Call) {
