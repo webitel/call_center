@@ -426,6 +426,9 @@ func (a *Attempt) FlipCommunication(res *model.AttemptFlipCommunication) {
 }
 
 func (a *Attempt) CommunicationIdx() int {
+	a.RLock()
+	defer a.RUnlock()
+
 	if a.member.CommunicationIdx == nil {
 		return -1
 	}
