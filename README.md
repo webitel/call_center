@@ -10,7 +10,8 @@ To enable it:
 1. Install the `cc_sql` 1.5 extension on every PostgreSQL server and run
    `ALTER EXTENSION cc_sql UPDATE TO '1.5'`.
 2. A clean installation gets the Email schema from `call_center-schema.sql`.
-   An existing database applies, in order, from `store/sqlstore/migration/26.dev/`:
+   An existing database applies, after the release migrations including `WTEL-10766.sql`,
+   in order, from `store/sqlstore/migration/26.dev/`:
    `email_queue_join.sql`, `email_agent_distribution.sql`, `email_routing_update.sql`,
    `email_routing_validate.sql`, `email_last_bridged_indexes.sql`,
    `email_shared_distributor_prepare.sql`, `email_shared_distributor_runtime.sql`,
