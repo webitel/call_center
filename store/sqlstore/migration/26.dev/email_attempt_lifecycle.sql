@@ -727,11 +727,6 @@ BEGIN
     IF _priority IS NULL OR _priority < 0 THEN
         RAISE EXCEPTION USING ERRCODE = 'EMPRI', MESSAGE = 'store.sql_member.email_join.invalid_priority';
     END IF;
-    -- Missing or malformed initial From never creates an address lookup key.
-    IF _address !~ '^[^[:space:]@<>(),;:"]+@[^[:space:]@<>(),;:"]+$' THEN
-        _address := '';
-    END IF;
-
     -- A Thread that is already queued keeps its attempt, whatever queue is requested.
     SELECT a.id, a.queue_id INTO _attempt_id, _attempt_queue
     FROM call_center.cc_member_attempt a
