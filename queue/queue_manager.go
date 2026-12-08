@@ -1856,6 +1856,46 @@ func (qm *Manager) FlipAttemptResource(attempt *Attempt, skipp []int) (*model.At
 	return res, nil
 }
 
+// FlipAttemptCommunication moves the attempt to the next communication of the
+// member that can be dialed now (sequential communications mode). called tells
+// whether the current communication was dialed, so its call is accounted.
+// CommunicationIdx of the result is nil when nothing is left to dial.
+func (qm *Manager) FlipAttemptCommunication(attempt *Attempt, tried []int, called bool) (*model.AttemptFlipCommunication, *model.AppError) {
+	res, err := qm.store.Member().FlipCommunication(attempt.Id(), tried, called, attempt.maxAttempts, attempt.perNumbers)
+	if err != nil {
+		return nil, err
+	}
+
+	if res.CommunicationIdx == nil {
+		return res, nil
+	}
+
+	attempt.FlipCommunication(res)
+	attempt.resource = qm.GetAttemptResource(attempt)
+	if attempt.resource == nil {
+		return nil, model.NewAppError("Queue", "queue.manager.flip_communication.resource", nil,
+			fmt.Sprintf("attempt %d: resource %v not found", attempt.Id(), res.ResourceId), http.StatusInternalServerError)
+	}
+
+	return res, nil
+}
+
+// SetAttemptNoResources finishes an attempt that dialed nothing because no
+// communication had a free resource; the attempt is not counted.
+func (qm *Manager) SetAttemptNoResources(attempt *Attempt, sleep uint64) {
+	res, err := qm.store.Member().SetAttemptNoResources(attempt.Id(), sleep)
+	if err != nil {
+		attempt.log.Error(err.Error(),
+			wlog.Err(err),
+		)
+		return
+	}
+
+	if res.Result != nil {
+		attempt.SetResult(*res.Result)
+	}
+}
+
 func (qm *Manager) AgentTeamHook(event string, agent agent_manager.AgentObject, teamUpdatedAt int64) {
 	qm.teamManager.HookAgent(event, agent, teamUpdatedAt)
 }
