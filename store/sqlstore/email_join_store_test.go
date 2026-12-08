@@ -26,8 +26,6 @@ func TestEmailJoinError(t *testing.T) {
 		{"queue type", &pq.Error{Code: emailJoinQueueType}, prefix + "queue_type", http.StatusPreconditionFailed},
 		{"queue disabled", &pq.Error{Code: emailJoinQueueDisabled}, prefix + "queue_disabled", http.StatusPreconditionFailed},
 		{"queue precondition", &pq.Error{Code: emailJoinQueuePrecondition}, prefix + "queue_precondition", http.StatusPreconditionFailed},
-		{"invalid priority", &pq.Error{Code: emailJoinPriorityInvalid}, model.EmailJoinInvalidPriority, http.StatusBadRequest},
-		{"wrapped invalid priority", fmt.Errorf("join: %w", &pq.Error{Code: emailJoinPriorityInvalid}), model.EmailJoinInvalidPriority, http.StatusBadRequest},
 		{"invalid argument", &pq.Error{Code: "22P02"}, model.EmailJoinInvalidArguments, http.StatusBadRequest},
 		{"serialization failure", &pq.Error{Code: "40001"}, prefix + "unavailable", http.StatusServiceUnavailable},
 		{"lock timeout", &pq.Error{Code: "55P03"}, prefix + "unavailable", http.StatusServiceUnavailable},

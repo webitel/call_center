@@ -17,7 +17,6 @@ const (
 	emailJoinQueueType         = pq.ErrorCode("EMQTP")
 	emailJoinQueueDisabled     = pq.ErrorCode("EMQDS")
 	emailJoinQueuePrecondition = pq.ErrorCode("EMQFP") // raised by the function before the split
-	emailJoinPriorityInvalid   = pq.ErrorCode("EMPRI")
 )
 
 func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.EmailJoin) (*model.EmailJoinAttempt, *model.AppError) {
@@ -53,8 +52,6 @@ func emailJoinError(err error) (string, int) {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		switch {
-		case pqErr.Code == emailJoinPriorityInvalid:
-			return model.EmailJoinInvalidPriority, http.StatusBadRequest
 		case pqErr.Code == emailJoinQueueNotFound:
 			return prefix + "queue_not_found", http.StatusNotFound
 		case pqErr.Code == emailJoinQueueType:
