@@ -8681,6 +8681,7 @@ CREATE VIEW call_center.cc_agent_list AS
                   ORDER BY stt.prior, stt.status)) status(open)), '{}'::name[]) AS user_presence_status,
     a.extra_chat_count,
     COALESCE(a.status_payload, (os.name)::character varying, ''::character varying) AS status_type,
+    (ct.deleted_at IS NOT NULL) AS user_deactivated,
     a.email_count,
     a.extra_email_count
    FROM ((((((call_center.cc_agent a
