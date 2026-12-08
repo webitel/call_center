@@ -30,11 +30,14 @@ type PredictCallQueueSettings struct {
 	// SequentialCommunications: одна спроба по черзі набирає всі комунікації
 	// абонента (за priority), доки хтось не відповість. Вимкнено -> одна
 	// комунікація на спробу, як раніше. payload.sequential_communications
-	SequentialCommunications bool                    `json:"sequential_communications"`
-	OriginateTimeout         uint16                  `json:"originate_timeout"`
-	RetryAbandoned           bool                    `json:"retry_abandoned"`
-	AllowGreetingAgent       bool                    `json:"allow_greeting_agent"`
-	Amd                      *model.QueueAmdSettings `json:"amd"`
+	SequentialCommunications bool `json:"sequential_communications"`
+	// CommunicationTimeouts: час дозвону окремо для типу комунікації.
+	// Тип без запису -> OriginateTimeout. payload.communication_timeouts
+	CommunicationTimeouts []PredictCommunicationTimeout `json:"communication_timeouts"`
+	OriginateTimeout      uint16                        `json:"originate_timeout"`
+	RetryAbandoned        bool                          `json:"retry_abandoned"`
+	AllowGreetingAgent    bool                          `json:"allow_greeting_agent"`
+	Amd                   *model.QueueAmdSettings       `json:"amd"`
 
 	// HoldReservedAgent: не звільняти зарезервованого агента на відповіді
 	// абонента, якщо він на цей момент справді вільний. Вимкнено -> поведінка
@@ -47,6 +50,11 @@ type PredictCallQueueSettings struct {
 	PlaybackSilence  uint    `json:"playback_silence"`
 	AutoAnswerTone   *string `json:"auto_answer_tone"`
 	transferAfter    string
+}
+
+type PredictCommunicationTimeout struct {
+	TypeId  int    `json:"type_id"`
+	Timeout uint16 `json:"timeout"`
 }
 
 func PredictCallQueueSettingsFromBytes(data []byte) PredictCallQueueSettings {
@@ -214,8 +222,17 @@ last_:
 	}
 }
 
-// originateTimeout is the time to wait for the member to answer the current communication.
+// originateTimeout is the time to wait for the member to answer the current
+// communication: the timeout of its type when the queue sets one, otherwise
+// the queue's originate timeout.
 func (queue *PredictCallQueue) originateTimeout(attempt *Attempt) uint16 {
+	typeId := attempt.communication.Type.Id
+	for _, v := range queue.CommunicationTimeouts {
+		if v.TypeId == typeId && v.Timeout > 0 {
+			return v.Timeout
+		}
+	}
+
 	return queue.OriginateTimeout
 }
 
