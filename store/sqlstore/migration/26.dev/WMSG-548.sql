@@ -171,7 +171,10 @@ begin
                                                then jsonb_build_object('stop_at', now_ms_)
                                            else '{}'::jsonb end
             )
-        where m.id = attempt_.member_id;
+        where m.id = attempt_.member_id
+          -- jsonb_set with a null value returns null: never account a communication that is gone
+          -- (e.g. removed from the member during the attempt), or all communications are wiped
+          and jsonb_typeof(m.communications -> attempt_.communication_idx) = 'object';
     end if;
 
     select m.name,
