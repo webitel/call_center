@@ -107,6 +107,8 @@ type MemberStore interface {
 
 	CleanAttempts(nodeId string) *model.AppError
 	FlipResource(attemptId int64, skippResources []int) (*model.AttemptFlipResource, *model.AppError)
+	FlipCommunication(attemptId int64, tried []int, called bool, maxAttempts uint, perNumbers bool) (*model.AttemptFlipCommunication, *model.AppError)
+	SetAttemptNoResources(attemptId int64, sleep uint64) (*model.AttemptLeaving, *model.AppError)
 
 	Intercept(ctx context.Context, domainId, attemptId int64, agentId int32) (int, *model.AppError)
 	WaitingList(ctx context.Context) ([]*model.MemberWaitingByUsers, *model.AppError)
