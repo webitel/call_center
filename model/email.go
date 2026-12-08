@@ -20,8 +20,7 @@ type EmailJoin struct {
 	FromAddress     string
 }
 
-// IsValid checks the call before it reaches the store. New fields get an error id per field;
-// priority and sticky agent keep the ids they had before IsValid.
+// IsValid checks the call before it reaches the store.
 func (j *EmailJoin) IsValid() *AppError {
 	switch {
 	case j.DomainId <= 0:
