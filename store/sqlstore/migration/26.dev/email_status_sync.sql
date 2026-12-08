@@ -302,9 +302,6 @@ DECLARE
     _result        text;
     _att           call_center.cc_member_attempt;
 BEGIN
-    IF _priority IS NULL OR _priority < 0 THEN
-        RAISE EXCEPTION USING ERRCODE = 'EMPRI', MESSAGE = 'store.sql_member.email_join.invalid_priority';
-    END IF;
     -- Thread lock shared with the wake-up (class 'EMAT').
     PERFORM pg_advisory_xact_lock(1162690900, hashtext(_domain_id::text || ':' || _thread_id::text));
 

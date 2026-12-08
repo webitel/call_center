@@ -19,7 +19,6 @@ const (
 	emailJoinQueueType         = pq.ErrorCode("EMQTP")
 	emailJoinQueueDisabled     = pq.ErrorCode("EMQDS")
 	emailJoinQueuePrecondition = pq.ErrorCode("EMQFP") // raised by the function before the split
-	emailJoinPriorityInvalid   = pq.ErrorCode("EMPRI")
 )
 
 // EmailJoinToQueue runs in a short transaction; lockTimeout bounds the wait for the Thread lock shared with the wake-up.
@@ -58,8 +57,6 @@ func emailJoinError(err error) (string, int) {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		switch {
-		case pqErr.Code == emailJoinPriorityInvalid:
-			return model.EmailJoinInvalidPriority, http.StatusBadRequest
 		case pqErr.Code == emailJoinQueueNotFound:
 			return prefix + "queue_not_found", http.StatusNotFound
 		case pqErr.Code == emailJoinQueueType:
