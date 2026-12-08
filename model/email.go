@@ -34,11 +34,9 @@ func (j *EmailJoin) IsValid() *AppError {
 	case !IsEmailEventId(j.EventId):
 		return emailJoinInvalid("email_event_id", "email_event_id="+j.EventId)
 	case j.Priority < 0:
-		return NewAppError("EmailJoin.IsValid", EmailJoinInvalidPriority, nil,
-			fmt.Sprintf("priority=%d", j.Priority), http.StatusBadRequest)
+		return emailJoinInvalid("priority", fmt.Sprintf("priority=%d", j.Priority))
 	case j.StickyAgentId < 0:
-		return NewAppError("EmailJoin.IsValid", EmailJoinInvalidArguments, nil,
-			fmt.Sprintf("sticky_agent_id=%d", j.StickyAgentId), http.StatusBadRequest)
+		return emailJoinInvalid("sticky_agent_id", fmt.Sprintf("sticky_agent_id=%d", j.StickyAgentId))
 	}
 
 	return nil
@@ -55,11 +53,8 @@ func IsEmailEventId(s string) bool {
 	return len(s) == 36 && uuid.Parse(s) != nil
 }
 
-// Ids of priority and sticky agent errors, shared by IsValid and cc_distribute_inbound_email_to_queue.
-const (
-	EmailJoinInvalidPriority  = "store.sql_member.email_join.invalid_priority"
-	EmailJoinInvalidArguments = "store.sql_member.email_join.invalid"
-)
+// EmailJoinInvalidArguments is the id of arguments the database rejects.
+const EmailJoinInvalidArguments = "store.sql_member.email_join.invalid"
 
 // EmailJoinAttempt is the attempt the Thread ended up in: the new one or the active one.
 type EmailJoinAttempt struct {

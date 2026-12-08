@@ -20,8 +20,8 @@ func TestEmailJoinIsValid(t *testing.T) {
 		{"empty email_event_id", func(j *EmailJoin) { j.EventId = "" }, "model.email_join.is_valid.email_event_id.app_error"},
 		{"urn email_event_id", func(j *EmailJoin) { j.EventId = "urn:uuid:" + eventId }, "model.email_join.is_valid.email_event_id.app_error"},
 		{"short email_event_id", func(j *EmailJoin) { j.EventId = eventId[:35] }, "model.email_join.is_valid.email_event_id.app_error"},
-		{"priority", func(j *EmailJoin) { j.Priority = -1 }, EmailJoinInvalidPriority},
-		{"sticky_agent_id", func(j *EmailJoin) { j.StickyAgentId = -1 }, EmailJoinInvalidArguments},
+		{"priority", func(j *EmailJoin) { j.Priority = -1 }, "model.email_join.is_valid.priority.app_error"},
+		{"sticky_agent_id", func(j *EmailJoin) { j.StickyAgentId = -1 }, "model.email_join.is_valid.sticky_agent_id.app_error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
