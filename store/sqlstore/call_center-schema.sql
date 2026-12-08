@@ -4801,8 +4801,8 @@ BEGIN
             (domain_id, channel, state, queue_id, member_call_id, weight, destination, queue_params, queue_type,
              sticky_agent_id, email_extra_allowed)
         VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, _priority,
-                -- destination for Attempt.Destination(); number for lastBridged and its indexes.
-                CASE WHEN _address <> '' THEN jsonb_build_object('destination', _address, 'number', _address) ELSE '{}'::jsonb END,
+                -- MemberCommunication as in IM: sender address and the Thread.
+                jsonb_build_object('destination', _address, 'thread', jsonb_build_object('id', _call_id)),
                 call_center.cc_queue_params(_queue), _queue.type, _candidate, _extra_email_count)
         ON CONFLICT (domain_id, member_call_id) WHERE channel = 'email' AND leaving_at IS NULL DO NOTHING
         RETURNING * INTO _att;
@@ -13094,13 +13094,6 @@ CREATE INDEX cc_member_attempt_email_postponed_idx ON call_center.cc_member_atte
 
 
 --
--- Name: cc_member_attempt_email_number_idx; Type: INDEX; Schema: call_center; Owner: -
---
-
-CREATE INDEX cc_member_attempt_email_number_idx ON call_center.cc_member_attempt USING btree (domain_id, ((destination ->> 'number'::text)), leaving_at DESC) WHERE (((channel)::text = 'email'::text) AND ((state)::text = 'leaving'::text));
-
-
---
 -- Name: cc_member_attempt_email_queue_idx; Type: INDEX; Schema: call_center; Owner: -
 --
 
@@ -13178,10 +13171,10 @@ CREATE INDEX cc_member_attempt_history_domain_id_queue_id_joined_at_index ON cal
 
 
 --
--- Name: cc_member_attempt_history_email_number_idx; Type: INDEX; Schema: call_center; Owner: -
+-- Name: cc_member_attempt_history_email_destination_idx; Type: INDEX; Schema: call_center; Owner: -
 --
 
-CREATE INDEX cc_member_attempt_history_email_number_idx ON call_center.cc_member_attempt_history USING btree (domain_id, ((destination ->> 'number'::text)), leaving_at DESC) WHERE ((channel)::text = 'email'::text);
+CREATE INDEX cc_member_attempt_history_email_destination_idx ON call_center.cc_member_attempt_history USING btree (domain_id, ((destination ->> 'destination'::text)), leaving_at DESC) WHERE ((channel)::text = 'email'::text);
 
 
 --
