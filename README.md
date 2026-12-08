@@ -100,7 +100,7 @@ Negative `sticky_agent_id` returns `InvalidArgument` with the existing generic
 ID `store.sql_member.email_join.invalid` (`EmailJoinInvalidArguments`), also
 used by the SQL-store mapping for invalid arguments; no new error ID is added.
 The address is trimmed and lowercased and stored in `destination.destination`
-(empty when unusable); the Thread ID is in `destination.thread.id`, as in IM.
+(empty when missing); the Thread ID is in `destination.thread.id`, as in IM.
 
 A join for an already active Thread returns that attempt without changing its
 routing; joins are not journaled by event, so a repeat after the attempt ended
