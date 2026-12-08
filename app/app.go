@@ -151,7 +151,6 @@ func New(options ...string) (outApp *App, outErr error) {
 	app.callManager = call_manager.NewCallManager(app.GetInstanceId(), app.Cluster().ServiceDiscovery(), app.MQ, app.Log)
 	app.callManager.Start()
 
-	// Email queues join the same cycle only when enabled; lifecycle and events are required first.
 	emailQueueBatch := 0
 	if qs := app.Config().EmailSettings; qs.EmailDistribution {
 		if qs.EmailDistributionQueueBatch <= 0 {

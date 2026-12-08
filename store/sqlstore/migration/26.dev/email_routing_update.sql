@@ -1,5 +1,5 @@
 -- After email_queue_join.sql and email_agent_distribution.sql, with Email writers stopped.
--- Repeatable upgrade from the original EM-21; no deletes or priority conversion.
+-- Repeatable; deletes nothing and does not convert priorities.
 -- After commit, run email_routing_validate.sql separately, outside a transaction wrapper.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -95,7 +95,7 @@ AS $$
            a.email_count::integer, a.extra_email_count::integer,
            a.email_count > 0 OR (_extra_allowed AND a.extra_email_count > 0),
            CASE
-               -- A partial/unsupported upgrade must not make unclassified assignments invisible.
+               -- An unclassified assignment fails capacity checks instead of being ignored.
                WHEN u.unknown_slots > 0 THEN NULL::text
                WHEN u.used_base < a.email_count THEN 'base'
                WHEN _extra_allowed AND u.used_extra < a.extra_email_count THEN 'extra'
@@ -275,7 +275,7 @@ BEGIN
         _n := _n + 1;
     END LOOP;
 
-    -- A false result no longer blocks priority-0 work behind pending Sticky upkeep.
+    -- A false result does not block priority-0 work behind pending Sticky upkeep.
     RETURN _n < _limit;
 END;
 $$;
