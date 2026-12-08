@@ -107,8 +107,8 @@ priority above 100.
 Negative `sticky_agent_id` returns `InvalidArgument` with the existing generic
 ID `store.sql_member.email_join.invalid` (`EmailJoinInvalidArguments`), also
 used by the SQL-store mapping for invalid arguments; no new error ID is added.
-The address is trimmed and lowercased, and an unusable address produces no
-`destination.number` lookup key. The Thread ID remains in `destination.thread_id`.
+The address is trimmed and lowercased and stored in `destination.destination`
+(empty when unusable); the Thread ID is in `destination.thread.id`, as in IM.
 
 A join for an already active Thread returns that attempt without changing its
 routing; joins are not journaled by event, so a repeat after the attempt ended
@@ -120,15 +120,15 @@ Agent `email_count` defaults to 1 for new database records; existing values are
 preserved. `extra_email_count` defaults to 0. Both are nonnegative `smallint`
 limits. Attempts separately store `email_extra_allowed` and nullable
 `email_slot_type` (`base`/`extra`); an unassigned waiting attempt occupies no slot.
-`SaveToHistory` preserves `destination`, including `destination.number`, using
+`SaveToHistory` preserves `destination`, including the address, using
 its unchanged column mapping. Extra permission and slot type remain only on
 current attempts; they are not added to history.
 
 See [the upgrade runbook](docs/email-routing-upgrade.md) before applying the
 updated schema. Do not rerun only the original EM-21 migrations after this update.
 
-L4 follow-up: the full schema includes the two Email address indexes
-`cc_member_attempt_email_number_idx` and `cc_member_attempt_history_email_number_idx`.
+L4 follow-up: the full schema includes the Email address index
+`cc_member_attempt_history_email_destination_idx`.
 Existing installations apply `26.dev/email_last_bridged_indexes.sql` with psql
 outside a transaction after routing update/validation. It builds the history
 index concurrently and recovers an interrupted invalid one; see the runbook for
@@ -136,7 +136,7 @@ precautions.
 Only L4 is included: no Extra-head index (L1) or head cache (P1-1).
 The index definitions have prior cloud-test evidence; this local follow-up and
 its recovery script have not been rerun, as requested. Earlier local catalog
-parity results describe the snapshot before these two indexes, not this revision.
+parity results describe the snapshot before this index, not this revision.
 
 ## Inbound Email distribution
 

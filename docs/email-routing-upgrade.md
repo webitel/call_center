@@ -205,7 +205,7 @@ already includes this model and the new functions; do not subsequently apply
 older Email files over it. Full database initialization also requires the usual
 directory, flow, storage and extension prerequisites.
 
-### L4 follow-up: Email lastBridged address indexes
+### L4 follow-up: Email lastBridged address index
 
 After routing update and separate validation, existing installations apply:
 
@@ -215,24 +215,22 @@ psql -v ON_ERROR_STOP=1 -f store/sqlstore/migration/26.dev/email_last_bridged_in
 
 Use psql autocommit, not `BEGIN`, `--single-transaction` or a transactional
 migration wrapper: the history index is built `CONCURRENTLY`, as
-`cc_member_attempt_history` can be large. The index on the active
-`cc_member_attempt` table is a plain `CREATE INDEX IF NOT EXISTS`. Before the
+`cc_member_attempt_history` can be large. Before the
 history build, psql `\gexec` drops only an invalid history index left by an
 interrupted build, as a separate `DROP INDEX CONCURRENTLY` command.
 After a failed/interrupted build, investigate the cause and rerun the file.
-A completed first index is retained if the second build fails. Serialize runs
+Serialize runs
 of this migration; do not run concurrent index maintenance on these tables.
 
-Before applying, inspect any existing indexes with these names. `IF NOT EXISTS`
+Before applying, inspect any existing index with this name. `IF NOT EXISTS`
 does not compare definitions: a valid differently defined index or a name on
 the wrong object requires investigation, not automatic replacement. After
-applying, confirm both definitions match the full schema and both `indisvalid`
+applying, confirm the definition matches the full schema and `indisvalid`
 and `indisready` are true. A clean full-schema installation already creates the
-same indexes without `CONCURRENTLY`; no extra migration is needed there.
+same index without `CONCURRENTLY`; no extra migration is needed there.
 
-The keys are `(domain_id, (destination->>'number'), leaving_at DESC)`;
-the active-table predicate is `channel='email' AND state='leaving'`, the history
-predicate is `channel='email'`. Only Email rows are indexed; lookup SQL, routing
+The keys are `(domain_id, (destination->>'destination'), leaving_at DESC)`
+with the predicate `channel='email'`. Only Email rows are indexed; lookup SQL, routing
 functions, history columns and other-channel rules are unchanged. Normal DML
 can continue during the concurrent history build, but history is scanned and the build
 adds IO/CPU load, can wait for transactions and increases Email write/index
@@ -258,8 +256,8 @@ eight-argument function with defaults. Old four-argument SQL calls therefore
 resolve to the new implementation; there is no separate legacy overload.
 Older RPC callers use the protobuf defaults. Deploy the database update before
 the new service binary, whose joins use the new columns. History writes retain
-their original column mapping: only `destination.number` is needed for the
-address lookup. Extra permission and occupied slot type are not stored in
+their original column mapping: `destination.destination` holds the address
+for the lookup. Extra permission and occupied slot type are not stored in
 history, and this update adds no columns or constraints there.
 
 The internal `cc_email_queue_candidates` helper now accepts queue, optional
@@ -374,7 +372,7 @@ Verify clean installation, original-EM-21 upgrade, rerun, rejection
 with old attempts, preservation of existing limits/history, and new
 agent defaults. Verify priorities -1/0/100/101, SQL and RPC error IDs/no side
 effects, same-Thread concurrent joins and unchanged Call/Chat/IM behavior.
-Verify `destination.number` survives `SaveToHistory` without changing its shared
+Verify the `destination` address survives `SaveToHistory` without changing its shared
 column mapping, and that no Extra/slot fields were added to history. Verify
 unvalidated CHECKs reject new invalid writes, validation is repeatable, and
 ordinary writes can continue during validation. Capacity, Sticky and ordering
