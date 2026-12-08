@@ -59,9 +59,14 @@ func (queue *PredictCallQueue) runParkSequential(attempt *Attempt) {
 		answered, appErr := queue.dialCommunication(attempt)
 		if appErr != nil {
 			attempt.Log(appErr.Error())
-			// TODO
-			queue.queueManager.SetAttemptAbandonedWithParams(attempt, queue.MaxAttempts, queue.WaitBetweenRetries, nil)
-			queue.queueManager.LeavingMember(attempt)
+			if called {
+				// the member was already dialed in this attempt: finish it as any unanswered attempt
+				queue.finishSequential(attempt)
+			} else {
+				// TODO
+				queue.queueManager.SetAttemptAbandonedWithParams(attempt, queue.MaxAttempts, queue.WaitBetweenRetries, nil)
+				queue.queueManager.LeavingMember(attempt)
+			}
 			return
 		}
 
