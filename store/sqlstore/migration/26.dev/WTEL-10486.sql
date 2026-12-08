@@ -19,5 +19,5 @@ CREATE TABLE IF NOT EXISTS call_center.cc_user_notification
 CREATE INDEX IF NOT EXISTS cc_user_notification_user_id_created_at_index
     ON call_center.cc_user_notification (user_id, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS cc_user_notification_created_at_index
-    ON call_center.cc_user_notification (created_at);
+CREATE INDEX IF NOT EXISTS cc_user_notification_domain_id_created_at_index
+    ON call_center.cc_user_notification (domain_id, created_at);
