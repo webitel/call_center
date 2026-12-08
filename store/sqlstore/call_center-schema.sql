@@ -4357,11 +4357,6 @@ BEGIN
     -- Thread lock shared with the wake-up (class 'EMAT').
     PERFORM pg_advisory_xact_lock(1162690900, hashtext(_domain_id::text || ':' || _thread_id::text));
 
-    -- Missing or malformed initial From never creates an address lookup key.
-    IF _address !~ '^[^[:space:]@<>(),;:"]+@[^[:space:]@<>(),;:"]+$' THEN
-        _address := '';
-    END IF;
-
     -- A Thread that is already queued keeps its attempt, whatever queue is requested.
     SELECT a.id, a.queue_id INTO _attempt_id, _attempt_queue
     FROM call_center.cc_member_attempt a
