@@ -1,5 +1,4 @@
--- After the EM-21 routing migrations; stop Email writers on all nodes.
--- EM-23/EM-24 overrides must be adapted separately before this can follow them.
+-- After email_last_bridged_indexes.sql; stop Email writers on all nodes.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -177,7 +176,7 @@ BEGIN
         _n := _n + 1;
     END LOOP;
 
-    -- A false result no longer blocks priority-0 work behind pending Sticky upkeep.
+    -- A false result does not block priority-0 work behind pending Sticky upkeep.
     RETURN _n < _limit;
 END;
 $$;

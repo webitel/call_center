@@ -3761,7 +3761,7 @@ AS $$
            a.email_count::integer, a.extra_email_count::integer,
            a.email_count > 0 OR (_extra_allowed AND a.extra_email_count > 0),
            CASE
-               -- A partial/unsupported upgrade must not make unclassified assignments invisible.
+               -- An unclassified assignment fails capacity checks instead of being ignored.
                WHEN u.unknown_slots > 0 THEN NULL::text
                WHEN u.used_base < a.email_count THEN 'base'
                WHEN _extra_allowed AND u.used_extra < a.extra_email_count THEN 'extra'
@@ -5711,7 +5711,7 @@ BEGIN
         _n := _n + 1;
     END LOOP;
 
-    -- A false result no longer blocks priority-0 work behind pending Sticky upkeep.
+    -- A false result does not block priority-0 work behind pending Sticky upkeep.
     RETURN _n < _limit;
 END;
 $$;
