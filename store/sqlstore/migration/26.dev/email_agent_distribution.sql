@@ -736,7 +736,6 @@ BEGIN
 END;
 $$;
 
--- An earlier version had a default for _max_duration, which is now required.
 DROP FUNCTION IF EXISTS call_center.cc_email_distribute(integer, interval);
 
 -- One cycle of Email distribution on one node at a time; a busy lock returns a 'busy' row.
@@ -981,7 +980,7 @@ BEGIN
 END;
 $$;
 
--- Used Email slots of an agent; state is kept for the future postponed exclusion.
+-- Used Email slots of an agent.
 CREATE INDEX IF NOT EXISTS cc_member_attempt_email_agent_idx
     ON call_center.cc_member_attempt (agent_id) INCLUDE (state)
     WHERE channel = 'email' AND agent_id IS NOT NULL AND leaving_at IS NULL;
