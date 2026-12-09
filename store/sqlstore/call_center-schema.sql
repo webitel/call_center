@@ -12670,13 +12670,6 @@ CREATE UNIQUE INDEX cc_member_attempt_email_active_uidx ON call_center.cc_member
 
 
 --
--- Name: cc_member_attempt_email_waiting_idx; Type: INDEX; Schema: call_center; Owner: -
---
-
-CREATE INDEX cc_member_attempt_email_waiting_idx ON call_center.cc_member_attempt USING btree (queue_id, joined_at, id) WHERE (((channel)::text = 'email'::text) AND ((state)::text = 'waiting'::text) AND (agent_id IS NULL) AND (leaving_at IS NULL) AND (email_slot_type IS NULL));
-
-
---
 -- Name: cc_member_attempt_history_agent_call_id_index; Type: INDEX; Schema: call_center; Owner: -
 --
 
