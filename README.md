@@ -12,9 +12,7 @@ To enable it:
 2. A clean installation gets the Email schema from `call_center-schema.sql`.
    An existing database applies, after the release migrations including `WTEL-10766.sql`,
    in order, from `store/sqlstore/migration/26.dev/`:
-   `email_queue_join.sql`, `email_agent_distribution.sql`, `email_routing_update.sql`,
-   `email_routing_validate.sql`, `email_last_bridged_indexes.sql`,
-   `email_shared_distributor_prepare.sql`, `email_shared_distributor_runtime.sql`.
+   `email_queue_join.sql`, `email_distribution.sql`.
 3. Deploy `call_center`, then `flow_manager`, and set `EMAIL_DISTRIBUTION=true` on every node.
 
 | Flag | Environment | Default | Meaning |
