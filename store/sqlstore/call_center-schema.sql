@@ -12626,20 +12626,6 @@ CREATE UNIQUE INDEX cc_member_attempt_email_active_uidx ON call_center.cc_member
 
 
 --
--- Name: cc_member_attempt_email_postponed_idx; Type: INDEX; Schema: call_center; Owner: -
---
-
-CREATE INDEX cc_member_attempt_email_postponed_idx ON call_center.cc_member_attempt USING btree (postponed_until, id) WHERE (((channel)::text = 'email'::text) AND ((state)::text = 'postponed'::text) AND (leaving_at IS NULL));
-
-
---
--- Name: cc_member_attempt_email_timeout_idx; Type: INDEX; Schema: call_center; Owner: -
---
-
-CREATE INDEX cc_member_attempt_email_timeout_idx ON call_center.cc_member_attempt USING btree (timeout, id) WHERE (((channel)::text = 'email'::text) AND ((state)::text = ANY ((ARRAY['offering'::character varying, 'processing'::character varying])::text[])) AND (timeout IS NOT NULL) AND (leaving_at IS NULL));
-
-
---
 -- Name: cc_member_attempt_history_agent_call_id_index; Type: INDEX; Schema: call_center; Owner: -
 --
 
