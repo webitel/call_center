@@ -3815,7 +3815,7 @@ BEGIN
     FOR _try IN 1..3 LOOP
         INSERT INTO call_center.cc_member_attempt
             (domain_id, channel, state, queue_id, member_call_id, weight, destination, queue_params, queue_type,
-             sticky_agent_id, email_extra_allowed)
+             sticky_agent_id, extra_email_count)
         VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, _priority,
                 -- MemberCommunication as in IM: sender address and the Thread.
                 jsonb_build_object('destination', _address, 'thread', jsonb_build_object('id', _call_id)),
@@ -4026,7 +4026,7 @@ BEGIN
     END IF;
 
     SELECT c.team_id, c.slot_type INTO _team_id, _slot
-    FROM call_center.cc_email_queue_candidates(_q.id, _agent_id, _att.email_extra_allowed) c;
+    FROM call_center.cc_email_queue_candidates(_q.id, _agent_id, _att.extra_email_count) c;
     IF NOT FOUND THEN
         RETURN false;
     END IF;
@@ -5065,7 +5065,7 @@ BEGIN
               (w.sticky_agent_id IS NOT NULL AND (
                   NOT _q.sticky_agent
                   OR NOT call_center.cc_email_agent_assignable(_q.id, w.sticky_agent_id)
-                  OR NOT coalesce(ag.email_count > 0 OR (w.email_extra_allowed AND ag.extra_email_count > 0), false)
+                  OR NOT coalesce(ag.email_count > 0 OR (w.extra_email_count AND ag.extra_email_count > 0), false)
                   OR (NOT _ignore AND NOT coalesce(ag.status = 'online' AND ch.online AND call_center.cc_email_web_present(ag.user_id), false))
                   OR (_wait > 0 AND w.sticky_until <= _now)
                   OR _wait <= 0
@@ -5086,7 +5086,7 @@ BEGIN
                    ag.status = 'online' AND coalesce(ch.online, false) AND call_center.cc_email_web_present(ag.user_id), c.slot_type
             INTO _eligible, _configured, _online, _slot
             FROM call_center.cc_agent ag
-                     CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _att.email_extra_allowed) c
+                     CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _att.extra_email_count) c
                      LEFT JOIN call_center.cc_agent_channel ch ON ch.agent_id = ag.id AND ch.channel = 'email'
             WHERE ag.id = _candidate;
 
@@ -6996,11 +6996,11 @@ CREATE UNLOGGED TABLE call_center.cc_member_attempt (
     available_prolongation_quant smallint DEFAULT 0,
     extra_chat_count boolean DEFAULT false NOT NULL,
     sticky_until timestamp with time zone,
-    email_extra_allowed boolean DEFAULT false NOT NULL,
+    extra_email_count boolean DEFAULT false NOT NULL,
     email_slot_type text,
     CONSTRAINT cc_member_attempt_email_slot_c CHECK (
         email_slot_type IS NULL OR (channel IS NOT DISTINCT FROM 'email' AND agent_id IS NOT NULL
-            AND (email_slot_type = 'base' OR (email_slot_type = 'extra' AND email_extra_allowed))))
+            AND (email_slot_type = 'base' OR (email_slot_type = 'extra' AND extra_email_count))))
 )
 WITH (fillfactor='20', autovacuum_analyze_scale_factor='0.05', autovacuum_enabled='1', autovacuum_vacuum_cost_delay='20', autovacuum_vacuum_threshold='100', autovacuum_vacuum_scale_factor='0.01');
 
@@ -12891,10 +12891,10 @@ CREATE OR REPLACE VIEW call_center.cc_distribute_stage_1 AS
                  SELECT (count(*))::integer AS cnt,
                     min((EXTRACT(epoch FROM a.joined_at))::bigint) FILTER (WHERE (EXISTS ( SELECT 1
                            FROM cand
-                          WHERE (((cand.slot_type = 'base'::text) OR a.email_extra_allowed) AND ((r.candidate_id IS NULL) OR (cand.agent_id = r.candidate_id)))))) AS min_wt
+                          WHERE (((cand.slot_type = 'base'::text) OR a.extra_email_count) AND ((r.candidate_id IS NULL) OR (cand.agent_id = r.candidate_id)))))) AS min_wt
                    FROM (call_center.cc_member_attempt a
                      CROSS JOIN LATERAL ( SELECT r0.candidate_id
-                           FROM call_center.cc_email_sticky_route(q_1.*, a.sticky_agent_id, a.email_extra_allowed, a.sticky_until, COALESCE(a.weight, 0)) r0(candidate_id, priority)
+                           FROM call_center.cc_email_sticky_route(q_1.*, a.sticky_agent_id, a.extra_email_count, a.sticky_until, COALESCE(a.weight, 0)) r0(candidate_id, priority)
                           WHERE (a.sticky_agent_id IS NOT NULL)
                         UNION ALL
                          SELECT NULL::integer
