@@ -399,11 +399,11 @@ BEGIN
         END IF;
         -- Under the channel lock, as the allocator: eligibility with the online preset, base first, Extra if allowed.
         SELECT c.slot_type INTO _slot
-        FROM call_center.cc_email_queue_candidates(_a.queue_id, _a.agent_id, _a.email_extra_allowed) c;
+        FROM call_center.cc_email_queue_candidates(_a.queue_id, _a.agent_id, _a.extra_email_count) c;
         IF _slot IS NULL THEN
-            SELECT c.slot_type, c.used_slots, c.base_limit + CASE WHEN _a.email_extra_allowed THEN c.extra_limit ELSE 0 END
+            SELECT c.slot_type, c.used_slots, c.base_limit + CASE WHEN _a.extra_email_count THEN c.extra_limit ELSE 0 END
             INTO _slot, _used, _limit
-            FROM call_center.cc_email_agent_capacity(_a.agent_id, _a.email_extra_allowed) c;
+            FROM call_center.cc_email_agent_capacity(_a.agent_id, _a.extra_email_count) c;
             IF _slot IS NULL THEN
                 RAISE EXCEPTION USING ERRCODE = 'EMASL', MESSAGE = format('email attempt: agent %s has %s of %s emails', _a.agent_id, _used, _limit);
             END IF;
@@ -499,7 +499,7 @@ BEGIN
     -- Only an owner found eligible under the skill and preset locks may take a slot again.
     IF _eligible THEN
         SELECT c.slot_type INTO _slot
-        FROM call_center.cc_email_queue_candidates(_a.queue_id, _a.agent_id, _a.email_extra_allowed) c;
+        FROM call_center.cc_email_queue_candidates(_a.queue_id, _a.agent_id, _a.extra_email_count) c;
     END IF;
 
     IF _slot IS NOT NULL THEN
@@ -524,7 +524,7 @@ BEGIN
     -- ignored as offline; its timer starts there, in an open calendar.
     _sticky := coalesce(_q.sticky_agent, false) AND _wait > 0
         AND call_center.cc_email_agent_assignable(_a.queue_id, _a.agent_id)
-        AND coalesce((SELECT c.has_slot_type FROM call_center.cc_email_agent_capacity(_a.agent_id, _a.email_extra_allowed) c), false)
+        AND coalesce((SELECT c.has_slot_type FROM call_center.cc_email_agent_capacity(_a.agent_id, _a.extra_email_count) c), false)
         AND (coalesce(_online, false) OR _ignore);
     UPDATE call_center.cc_member_attempt a
     SET state = 'waiting', agent_id = NULL, email_slot_type = NULL, timeout = NULL, postponed_until = NULL,
@@ -604,7 +604,7 @@ BEGIN
     END IF;
 
     SELECT c.team_id, c.slot_type INTO _team_id, _slot
-    FROM call_center.cc_email_queue_candidates(_q.id, _agent_id, _att.email_extra_allowed) c;
+    FROM call_center.cc_email_queue_candidates(_q.id, _agent_id, _att.extra_email_count) c;
     IF NOT FOUND THEN
         RETURN false;
     END IF;
@@ -1105,11 +1105,11 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'EMAEL', MESSAGE = format('email transfer: agent %s can not take emails of queue %s', _to_agent_id, _q.id);
         END IF;
         SELECT c.team_id, c.slot_type INTO _team_id, _slot
-        FROM call_center.cc_email_queue_candidates(_q.id, _to_agent_id, _a.email_extra_allowed) c;
+        FROM call_center.cc_email_queue_candidates(_q.id, _to_agent_id, _a.extra_email_count) c;
         IF _slot IS NULL THEN
-            SELECT c.slot_type, c.used_slots, c.base_limit + CASE WHEN _a.email_extra_allowed THEN c.extra_limit ELSE 0 END
+            SELECT c.slot_type, c.used_slots, c.base_limit + CASE WHEN _a.extra_email_count THEN c.extra_limit ELSE 0 END
             INTO _slot, _used, _limit
-            FROM call_center.cc_email_agent_capacity(_to_agent_id, _a.email_extra_allowed) c;
+            FROM call_center.cc_email_agent_capacity(_to_agent_id, _a.extra_email_count) c;
             IF _slot IS NULL THEN
                 RAISE EXCEPTION USING ERRCODE = 'EMASL', MESSAGE = format('email transfer: agent %s has %s of %s emails', _to_agent_id, _used, _limit);
             END IF;
@@ -1127,11 +1127,11 @@ BEGIN
     -- The Thread keeps its address, Extra permission and waiting time; Sticky is decided, priority is at least High.
     INSERT INTO call_center.cc_member_attempt
         (domain_id, channel, state, queue_id, member_call_id, weight, destination, queue_params, queue_type, joined_at,
-         email_extra_allowed, sticky_agent_id, sticky_until, last_released_agent_id,
+         extra_email_count, sticky_agent_id, sticky_until, last_released_agent_id,
          agent_id, team_id, email_slot_type, offering_at, offered_agent_ids, timeout)
     VALUES (_domain_id, 'email', CASE WHEN _to_agent_id IS NULL THEN 'waiting' ELSE 'offering' END, _q.id, _a.member_call_id,
             greatest(_a.weight, call_center.cc_email_high_priority()), _a.destination, call_center.cc_queue_params(_q), _q.type,
-            _a.joined_at, _a.email_extra_allowed, NULL, now(), CASE WHEN _to_agent_id IS NULL THEN _agent_id END,
+            _a.joined_at, _a.extra_email_count, NULL, now(), CASE WHEN _to_agent_id IS NULL THEN _agent_id END,
             _to_agent_id, _team_id, _slot, CASE WHEN _to_agent_id IS NOT NULL THEN now() END,
             CASE WHEN _to_agent_id IS NOT NULL THEN ARRAY[_to_agent_id] END,
             CASE WHEN _release > 0 THEN now() + make_interval(secs => _release) END)
@@ -1189,10 +1189,10 @@ BEGIN
     -- Without locks: available repeats the allocator check, the transfer checks it again under its locks.
     RETURN QUERY
     SELECT ag.id, ag.user_id, ag.status = 'online' AND coalesce(ch.online, false), c.slot_type,
-           EXISTS (SELECT 1 FROM call_center.cc_email_queue_candidates(_a.queue_id, ag.id, _a.email_extra_allowed) k)
+           EXISTS (SELECT 1 FROM call_center.cc_email_queue_candidates(_a.queue_id, ag.id, _a.extra_email_count) k)
     FROM call_center.cc_agent ag
              LEFT JOIN call_center.cc_agent_channel ch ON ch.agent_id = ag.id AND ch.channel = 'email'
-             CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _a.email_extra_allowed) c
+             CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _a.extra_email_count) c
     WHERE ag.domain_id = _domain_id AND ag.id <> _agent_id
       AND call_center.cc_email_agent_assignable(_a.queue_id, ag.id)
     ORDER BY ag.id;

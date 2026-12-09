@@ -232,10 +232,10 @@ CREATE OR REPLACE VIEW call_center.cc_distribute_stage_1 AS
                  SELECT (count(*))::integer AS cnt,
                     min((EXTRACT(epoch FROM a.joined_at))::bigint) FILTER (WHERE (EXISTS ( SELECT 1
                            FROM cand
-                          WHERE (((cand.slot_type = 'base'::text) OR a.email_extra_allowed) AND ((r.candidate_id IS NULL) OR (cand.agent_id = r.candidate_id)))))) AS min_wt
+                          WHERE (((cand.slot_type = 'base'::text) OR a.extra_email_count) AND ((r.candidate_id IS NULL) OR (cand.agent_id = r.candidate_id)))))) AS min_wt
                    FROM (call_center.cc_member_attempt a
                      CROSS JOIN LATERAL ( SELECT r0.candidate_id
-                           FROM call_center.cc_email_sticky_route(q_1.*, a.sticky_agent_id, a.email_extra_allowed, a.sticky_until, COALESCE(a.weight, 0)) r0(candidate_id, priority)
+                           FROM call_center.cc_email_sticky_route(q_1.*, a.sticky_agent_id, a.extra_email_count, a.sticky_until, COALESCE(a.weight, 0)) r0(candidate_id, priority)
                           WHERE (a.sticky_agent_id IS NOT NULL)
                         UNION ALL
                          SELECT NULL::integer

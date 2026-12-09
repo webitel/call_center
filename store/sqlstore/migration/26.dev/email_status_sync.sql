@@ -337,7 +337,7 @@ BEGIN
     FOR _try IN 1..3 LOOP
         INSERT INTO call_center.cc_member_attempt
             (domain_id, channel, state, queue_id, member_call_id, weight, destination, queue_params, queue_type,
-             sticky_agent_id, email_extra_allowed)
+             sticky_agent_id, extra_email_count)
         VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, _priority,
                 -- MemberCommunication as in IM: sender address and the Thread.
                 jsonb_build_object('destination', _address, 'thread', jsonb_build_object('id', _call_id)),
