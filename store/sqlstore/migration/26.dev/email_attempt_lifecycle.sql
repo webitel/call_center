@@ -285,16 +285,6 @@ CREATE TABLE IF NOT EXISTS call_center.cc_email_wakeup
 ALTER TABLE call_center.cc_email_wakeup
     ADD COLUMN IF NOT EXISTS resume_response jsonb;
 
--- Due auto-release of offers and processing deadlines, earliest first.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_timeout_idx
-    ON call_center.cc_member_attempt (timeout, id)
-    WHERE channel = 'email' AND state IN ('offering', 'processing') AND timeout IS NOT NULL AND leaving_at IS NULL;
-
--- Due postponed deadlines, earliest first.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_postponed_idx
-    ON call_center.cc_member_attempt (postponed_until, id)
-    WHERE channel = 'email' AND state = 'postponed' AND leaving_at IS NULL;
-
 -- Email load of the agent as in stage 10; a postponed Email holds no slot.
 CREATE OR REPLACE FUNCTION call_center.cc_email_agent_capacity(_agent_id integer, _extra_allowed boolean DEFAULT false)
     RETURNS TABLE (used_base integer, used_extra integer, used_slots integer, base_limit integer, extra_limit integer,
