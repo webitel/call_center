@@ -1286,8 +1286,3 @@ BEGIN
     CALL call_center.cc_distribute(disable_omnichannel, 0);
 END;
 $$;
-
--- lastBridged lookup by sender address.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_history_email_destination_idx
-    ON call_center.cc_member_attempt_history (domain_id, (destination ->> 'destination'), leaving_at DESC)
-    WHERE channel = 'email';
