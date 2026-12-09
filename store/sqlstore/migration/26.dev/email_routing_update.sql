@@ -38,7 +38,7 @@ END
 $$;
 
 ALTER TABLE call_center.cc_member_attempt
-    ADD COLUMN IF NOT EXISTS email_extra_allowed boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS extra_email_count boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS email_slot_type text;
 DO $$
 BEGIN
@@ -47,7 +47,7 @@ BEGIN
         ALTER TABLE call_center.cc_member_attempt ADD CONSTRAINT cc_member_attempt_email_slot_c CHECK (
             email_slot_type IS NULL OR
             (channel IS NOT DISTINCT FROM 'email' AND agent_id IS NOT NULL
-             AND (email_slot_type = 'base' OR (email_slot_type = 'extra' AND email_extra_allowed)))) NOT VALID;
+             AND (email_slot_type = 'base' OR (email_slot_type = 'extra' AND extra_email_count)))) NOT VALID;
     END IF;
 END
 $$;
@@ -226,7 +226,7 @@ BEGIN
               (w.sticky_agent_id IS NOT NULL AND (
                   NOT _q.sticky_agent
                   OR NOT call_center.cc_email_agent_assignable(_q.id, w.sticky_agent_id)
-                  OR NOT coalesce(ag.email_count > 0 OR (w.email_extra_allowed AND ag.extra_email_count > 0), false)
+                  OR NOT coalesce(ag.email_count > 0 OR (w.extra_email_count AND ag.extra_email_count > 0), false)
                   OR (NOT _ignore AND NOT coalesce(ag.status = 'online' AND ch.online, false))
                   OR (_wait > 0 AND w.sticky_until <= _now)
                   OR _wait <= 0
@@ -247,7 +247,7 @@ BEGIN
                    ag.status = 'online' AND coalesce(ch.online, false), c.slot_type
             INTO _eligible, _configured, _online, _slot
             FROM call_center.cc_agent ag
-                     CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _att.email_extra_allowed) c
+                     CROSS JOIN LATERAL call_center.cc_email_agent_capacity(ag.id, _att.extra_email_count) c
                      LEFT JOIN call_center.cc_agent_channel ch ON ch.agent_id = ag.id AND ch.channel = 'email'
             WHERE ag.id = _candidate;
 
@@ -365,7 +365,7 @@ BEGIN
     END IF;
 
     SELECT c.team_id, c.slot_type INTO _team_id, _slot
-    FROM call_center.cc_email_queue_candidates(_q.id, _agent_id, _att.email_extra_allowed) c;
+    FROM call_center.cc_email_queue_candidates(_q.id, _agent_id, _att.extra_email_count) c;
     IF NOT FOUND THEN
         RETURN false;
     END IF;
@@ -454,11 +454,11 @@ AS $$
                 AND sia.capacity BETWEEN qs.min_capacity AND qs.max_capacity
           ))
     )
-    SELECT w.id, q.id, w.weight, w.joined_at, w.sticky_agent_id, w.sticky_until, w.email_extra_allowed
+    SELECT w.id, q.id, w.weight, w.joined_at, w.sticky_agent_id, w.sticky_until, w.extra_email_count
     FROM queues q CROSS JOIN agent ag
              CROSS JOIN LATERAL (
                  SELECT choices.* FROM (
-                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.email_extra_allowed
+                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.extra_email_count
                       FROM call_center.cc_member_attempt a
                       WHERE a.queue_id = q.id AND a.channel = 'email' AND a.queue_type = 11
                         AND a.state = 'waiting' AND a.agent_id IS NULL AND a.leaving_at IS NULL
@@ -466,16 +466,16 @@ AS $$
                         AND a.sticky_agent_id IS NULL
                       ORDER BY a.weight DESC, a.joined_at, a.id LIMIT 1)
                      UNION ALL
-                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.email_extra_allowed
+                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.extra_email_count
                       FROM call_center.cc_member_attempt a
                       WHERE a.queue_id = q.id AND a.channel = 'email' AND a.queue_type = 11
                         AND a.state = 'waiting' AND a.agent_id IS NULL AND a.leaving_at IS NULL
                         AND NOT a.id = ANY (_skip_attempts) AND ag.slot_type = 'extra'
-                        AND a.email_extra_allowed
+                        AND a.extra_email_count
                         AND a.sticky_agent_id IS NULL
                       ORDER BY a.weight DESC, a.joined_at, a.id LIMIT 1)
                      UNION ALL
-                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.email_extra_allowed
+                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.extra_email_count
                       FROM call_center.cc_member_attempt a
                       WHERE a.queue_id = q.id AND a.channel = 'email' AND a.queue_type = 11
                         AND a.state = 'waiting' AND a.agent_id IS NULL AND a.leaving_at IS NULL
@@ -484,43 +484,43 @@ AS $$
                         AND (a.sticky_until IS NULL OR q.wait_sec = 0 OR a.sticky_until > clock_timestamp())
                       ORDER BY a.weight DESC, a.joined_at, a.id LIMIT 1)
                      UNION ALL
-                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.email_extra_allowed
+                     (SELECT a.id, a.weight, a.joined_at, a.sticky_agent_id, a.sticky_until, a.extra_email_count
                       FROM call_center.cc_member_attempt a
                       WHERE a.queue_id = q.id AND a.channel = 'email' AND a.queue_type = 11
                         AND a.state = 'waiting' AND a.agent_id IS NULL AND a.leaving_at IS NULL
                         AND NOT a.id = ANY (_skip_attempts) AND ag.slot_type = 'extra'
-                        AND a.email_extra_allowed
+                        AND a.extra_email_count
                         AND q.sticky_agent AND a.sticky_agent_id = ag.id
                         AND (a.sticky_until IS NULL OR q.wait_sec = 0 OR a.sticky_until > clock_timestamp())
                       ORDER BY a.weight DESC, a.joined_at, a.id LIMIT 1)
                      UNION ALL
                      (WITH sticky_routes AS MATERIALIZED (
                          -- Check each candidate/Extra pair once, without a letter deadline.
-                         SELECT g.sticky_agent_id, g.email_extra_allowed, r.candidate_id, r.priority AS fallback_priority
+                         SELECT g.sticky_agent_id, g.extra_email_count, r.candidate_id, r.priority AS fallback_priority
                          FROM (
-                             SELECT DISTINCT a.sticky_agent_id, a.email_extra_allowed
+                             SELECT DISTINCT a.sticky_agent_id, a.extra_email_count
                              FROM call_center.cc_member_attempt a
                              WHERE a.queue_id = q.id AND a.channel = 'email' AND a.queue_type = 11
                                AND a.state = 'waiting' AND a.agent_id IS NULL AND a.leaving_at IS NULL
                                AND a.sticky_agent_id IS NOT NULL AND NOT a.id = ANY (_skip_attempts)
-                               AND (ag.slot_type = 'base' OR a.email_extra_allowed)
+                               AND (ag.slot_type = 'base' OR a.extra_email_count)
                          ) g
                                   CROSS JOIN LATERAL call_center.cc_email_sticky_route(
-                                      q.queue_row, g.sticky_agent_id, g.email_extra_allowed, NULL::timestamptz, 0) r
+                                      q.queue_row, g.sticky_agent_id, g.extra_email_count, NULL::timestamptz, 0) r
                      )
                       SELECT a.id,
                              -- Cancellation keeps priority; immediate/deadline fallback raises it.
                              CASE WHEN r.candidate_id IS NULL AND r.fallback_priority = 0 THEN a.weight
                                   ELSE greatest(a.weight, 10) END AS weight,
                              a.joined_at, a.sticky_agent_id,
-                             a.sticky_until, a.email_extra_allowed
+                             a.sticky_until, a.extra_email_count
                       FROM sticky_routes r
                                JOIN call_center.cc_member_attempt a
-                                    ON a.sticky_agent_id = r.sticky_agent_id AND a.email_extra_allowed = r.email_extra_allowed
+                                    ON a.sticky_agent_id = r.sticky_agent_id AND a.extra_email_count = r.extra_email_count
                       WHERE a.queue_id = q.id AND a.channel = 'email' AND a.queue_type = 11
                         AND a.state = 'waiting' AND a.agent_id IS NULL AND a.leaving_at IS NULL
                         AND a.sticky_agent_id IS NOT NULL AND NOT a.id = ANY (_skip_attempts)
-                        AND (ag.slot_type = 'base' OR a.email_extra_allowed)
+                        AND (ag.slot_type = 'base' OR a.extra_email_count)
                         AND (r.candidate_id IS NULL
                             OR (q.wait_sec > 0 AND a.sticky_until <= clock_timestamp())
                             OR (q.wait_sec = 0 AND a.sticky_until < transaction_timestamp()))
@@ -754,7 +754,7 @@ BEGIN
     FOR _try IN 1..3 LOOP
         INSERT INTO call_center.cc_member_attempt
             (domain_id, channel, state, queue_id, member_call_id, weight, destination, queue_params, queue_type,
-             sticky_agent_id, email_extra_allowed)
+             sticky_agent_id, extra_email_count)
         VALUES (_domain_id, 'email', 'waiting', _queue.id, _call_id, _priority,
                 -- MemberCommunication as in IM: sender address and the Thread.
                 jsonb_build_object('destination', _address, 'thread', jsonb_build_object('id', _call_id)),
