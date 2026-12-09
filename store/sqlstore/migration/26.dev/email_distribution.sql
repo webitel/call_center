@@ -1287,30 +1287,6 @@ BEGIN
 END;
 $$;
 
--- Used Email slots of an agent.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_agent_idx
-    ON call_center.cc_member_attempt (agent_id) INCLUDE (state)
-    WHERE channel = 'email' AND agent_id IS NOT NULL AND leaving_at IS NULL;
-
--- General order of waiting Emails of a Queue: High, then oldest.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_queue_idx
-    ON call_center.cc_member_attempt (queue_id, weight DESC, joined_at, id)
-    WHERE channel = 'email' AND state = 'waiting' AND agent_id IS NULL AND leaving_at IS NULL AND sticky_agent_id IS NULL;
-
--- Waiting Emails without a sticky decision yet, oldest first.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_undecided_idx
-    ON call_center.cc_member_attempt (queue_id, joined_at, id)
-    WHERE channel = 'email' AND state = 'waiting' AND agent_id IS NULL AND leaving_at IS NULL AND sticky_until IS NULL;
-
--- Emails waiting for their previous agent: per agent in order, and by the end of the wait.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_sticky_idx
-    ON call_center.cc_member_attempt (queue_id, sticky_agent_id, weight DESC, joined_at, id)
-    WHERE channel = 'email' AND state = 'waiting' AND agent_id IS NULL AND leaving_at IS NULL AND sticky_agent_id IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_sticky_until_idx
-    ON call_center.cc_member_attempt (queue_id, sticky_until)
-    WHERE channel = 'email' AND state = 'waiting' AND agent_id IS NULL AND leaving_at IS NULL AND sticky_agent_id IS NOT NULL;
-
 -- lastBridged lookup by sender address.
 CREATE INDEX IF NOT EXISTS cc_member_attempt_history_email_destination_idx
     ON call_center.cc_member_attempt_history (domain_id, (destination ->> 'destination'), leaving_at DESC)

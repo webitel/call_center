@@ -415,8 +415,3 @@ DROP INDEX IF EXISTS call_center.cc_email_attempt_outbox_pending_idx;
 CREATE INDEX IF NOT EXISTS cc_email_attempt_outbox_published_idx
     ON call_center.cc_email_attempt_outbox (published_at)
     WHERE published_at IS NOT NULL AND command_id IS NULL;
-
--- Waiting unassigned letters in queue-age order: the shared selection stops at the first assignable one.
-CREATE INDEX IF NOT EXISTS cc_member_attempt_email_waiting_idx
-    ON call_center.cc_member_attempt (queue_id, joined_at, id)
-    WHERE channel = 'email' AND state = 'waiting' AND agent_id IS NULL AND leaving_at IS NULL AND email_slot_type IS NULL;
