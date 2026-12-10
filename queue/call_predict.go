@@ -44,6 +44,11 @@ type PredictCallQueueSettings struct {
 	// повністю як до правки. Вмикається per-queue: payload.hold_reserved_agent
 	HoldReservedAgent bool `json:"hold_reserved_agent"`
 
+	// WaitAgentSchemaId: схема, що запускається, коли абонент відповів, але за
+	// MaxWaitTime оператор не звільнився. Не задано -> дзвінок кладеться, як раніше.
+	// payload.wait_agent_schema_id
+	WaitAgentSchemaId int `json:"wait_agent_schema_id"`
+
 	MinAttempts      uint    `json:"min_attempts"`
 	MaxAbandonedRate uint    `json:"max_abandoned_rate"`
 	MaxAgentLine     uint    `json:"max_agent_line"`
@@ -369,6 +374,35 @@ func (queue *PredictCallQueue) waitMemberAnswer(attempt *Attempt, mCall call_man
 	return false
 }
 
+// startWaitAgentSchema moves the answered member, for whom no agent became
+// free within max_wait_time, into the queue's wait_agent_schema_id instead of
+// hanging up. true means the schema was started.
+func (queue *PredictCallQueue) startWaitAgentSchema(attempt *Attempt, mCall call_manager.Call, waitStart time.Time) bool {
+	if queue.WaitAgentSchemaId <= 0 || mCall.HangupAt() != 0 {
+		return false
+	}
+
+	vars := map[string]string{
+		"cc_flow_reason":            "no_agent_timeout",
+		"cc_wait_time":              fmt.Sprintf("%d", int(time.Since(waitStart).Seconds())),
+		"cc_communication_type":     fmt.Sprintf("%d", attempt.communication.Type.Id),
+		"cc_communication_priority": fmt.Sprintf("%d", attempt.communication.Priority),
+	}
+
+	destination := attempt.Destination()
+	if destination == "" {
+		destination = fmt.Sprintf("%d", queue.WaitAgentSchemaId)
+	}
+
+	if err := mCall.BlindTransferSchema(destination, queue.WaitAgentSchemaId, vars); err != nil {
+		attempt.Log(fmt.Sprintf("wait agent schema %d error: %s", queue.WaitAgentSchemaId, err.Error()))
+		return false
+	}
+
+	attempt.Log(fmt.Sprintf("no agent within %d sec, member moved to schema %d", queue.MaxWaitTime, queue.WaitAgentSchemaId))
+	return true
+}
+
 func (queue *PredictCallQueue) runOfferingAgents(attempt *Attempt, mCall call_manager.Call) {
 	var team *agentTeam
 	var agent agent_manager.AgentObject
@@ -396,6 +430,8 @@ func (queue *PredictCallQueue) runOfferingAgents(attempt *Attempt, mCall call_ma
 	}
 
 	attempts := 0
+	waitStart := time.Now()
+	schemaStarted := false
 
 	calling := mCall.HangupAt() == 0
 
@@ -410,6 +446,10 @@ func (queue *PredictCallQueue) runOfferingAgents(attempt *Attempt, mCall call_ma
 		case <-timeout.C:
 			calling = false
 			attempt.Log("timeout")
+			if queue.startWaitAgentSchema(attempt, mCall, waitStart) {
+				schemaStarted = true
+				break
+			}
 			mCall.Hangup(model.CALL_HANGUP_ORIGINATOR_CANCEL, false, nil) // TODO
 			mCall.WaitForHangup()
 		case <-attempt.Context.Done():
@@ -595,7 +635,7 @@ func (queue *PredictCallQueue) runOfferingAgents(attempt *Attempt, mCall call_ma
 		attempt.Log(fmt.Sprintf("agent call %s no hangup", agentCall.Id()))
 	}
 
-	if mCall.HangupCause() == "" && (agentCall == nil || !agentCall.Transferred()) {
+	if !schemaStarted && mCall.HangupCause() == "" && (agentCall == nil || !agentCall.Transferred()) {
 		// TODO
 		select {
 		case <-mCall.HangupChan():
@@ -610,7 +650,11 @@ func (queue *PredictCallQueue) runOfferingAgents(attempt *Attempt, mCall call_ma
 	} else {
 		queue.queueManager.LosePredictAgent(predictAgentId)
 
-		if !queue.queueManager.SendAfterDistributeSchema(attempt) {
+		if schemaStarted {
+			// the member is in the wait agent schema now: the attempt is done, whatever the schema does
+			queue.queueManager.SetAttemptSuccess(attempt, nil)
+			queue.queueManager.LeavingMember(attempt)
+		} else if !queue.queueManager.SendAfterDistributeSchema(attempt) {
 			if queue.RetryAbandoned {
 				queue.queueManager.SetAttemptAbandonedWithParams(attempt, queue.MaxAttempts, queue.WaitBetweenRetries, nil)
 				queue.queueManager.LeavingMember(attempt)

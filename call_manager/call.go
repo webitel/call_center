@@ -84,6 +84,7 @@ type Call interface {
 	SetOtherChannelVar(vars map[string]string) *model.AppError
 	AiResult() model.AmdAiResult
 	BreakPark(vars map[string]string) *model.AppError
+	BlindTransferSchema(destination string, schemaId int, vars map[string]string) *model.AppError
 	ShouldMarkAsMissed() bool
 
 	Log() *wlog.Logger
@@ -852,6 +853,10 @@ func (call *CallImpl) ResetBridge() {
 
 func (call *CallImpl) BreakPark(vars map[string]string) *model.AppError {
 	return call.api.BreakPark(call.id, vars)
+}
+
+func (call *CallImpl) BlindTransferSchema(destination string, schemaId int, vars map[string]string) *model.AppError {
+	return call.api.BlindTransferSchema(call.id, destination, schemaId, vars)
 }
 
 func (call *CallImpl) Stats() map[string]string {

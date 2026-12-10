@@ -473,6 +473,33 @@ func (c *CallConnection) BreakPark(id string, vars map[string]string) *model.App
 	return nil
 }
 
+func (c *CallConnection) BlindTransferSchema(id, destination string, schemaId int, vars map[string]string) *model.AppError {
+	variables := make(map[string]string, len(vars)+1)
+	for k, v := range vars {
+		variables[k] = v
+	}
+	variables["transfer_to_schema_id"] = strconv.Itoa(schemaId)
+
+	res, err := c.api.BlindTransfer(context.Background(), &fs.BlindTransferRequest{
+		Id:          id,
+		Destination: destination,
+		Variables:   variables,
+		Dialplan:    "XML",
+		Context:     "default",
+	})
+	if err != nil {
+		return model.NewAppError("BlindTransferSchema", "external.blind_transfer_schema.app_error", nil, err.Error(),
+			http.StatusInternalServerError)
+	}
+
+	if res != nil && res.Error != nil {
+		return model.NewAppError("BlindTransferSchema", "external.blind_transfer_schema.valid", nil, res.Error.Message,
+			http.StatusBadRequest)
+	}
+
+	return nil
+}
+
 func (c *CallConnection) close() {
 	c.client.Close()
 }
