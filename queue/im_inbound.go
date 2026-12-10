@@ -166,6 +166,8 @@ func (queue *InboundIMQueue) run(attempt *Attempt, sess *im.Session, imInfo IMTh
 	defer attempt.Log("stopped queue")
 	defer queue.queueManager.releaseIMTransfer(imInfo.TransferAttemptId, attempt.Id())
 
+	queue.reconcileClient(attempt, sess)
+
 	queue.Hook(HookJoined, attempt)
 	attempt.Log("wait agent")
 
@@ -488,6 +490,27 @@ func (queue *InboundIMQueue) checkIdleTimeouts(attempt *Attempt, task *TaskChann
 	}
 
 	return true, model.IMTimeoutReasonNone
+}
+
+// reconcileClient re-points the session to the current thread client when the guest stored in
+// cc_member.destination was already replaced by an authenticated contact (identity_linked).
+// It runs in the attempt goroutine so the queue manager loop is not blocked by the RPC.
+// cc_member.destination is not updated: statistics stay with the original (guest) member.
+func (queue *InboundIMQueue) reconcileClient(attempt *Attempt, sess *im.Session) {
+	ctx, cancel := context.WithTimeout(attempt.Context, imPreviewCallTimeout)
+	defer cancel()
+
+	changed, err := sess.ReconcileClient(ctx)
+	if err != nil {
+		attempt.log.Warn("failed to reconcile im client with thread members",
+			wlog.Err(err),
+		)
+		return
+	}
+
+	if changed {
+		attempt.Log(fmt.Sprintf("im client relinked to member %s (sub %s)", sess.ClientMemberId(), sess.ClientSub()))
+	}
 }
 
 // isAgentIdle checks if agent exceeded idle timeout

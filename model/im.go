@@ -31,11 +31,31 @@ type IMSystemMetadata struct {
 	RemovedMemberContactId     string `json:"removed_member_contact_id" db:"removed_member_contact_id"`
 	TransferredMemberId        string `json:"transferred_member_id" db:"transferred_member_id"`
 	TransferredMemberContactId string `json:"transferred_member_contact_id" db:"transferred_member_contact_id"`
+
+	// identity_linked: the guest member (source) is handed over to the authenticated contact (target).
+	SourceMemberId string `json:"source_member_id" db:"source_member_id"`
+	SourceSub      string `json:"source_sub" db:"source_sub"`
+	TargetMemberId string `json:"target_member_id" db:"target_member_id"`
+	TargetSub      string `json:"target_sub" db:"target_sub"`
+	TargetIss      string `json:"target_iss" db:"target_iss"`
+	TargetName     string `json:"target_name" db:"target_name"`
+
+	// thread_merged: the thread is absorbed into the survivor and closed.
+	AbsorbedThreadId string `json:"absorbed_thread_id" db:"absorbed_thread_id"`
+	SurvivorThreadId string `json:"survivor_thread_id" db:"survivor_thread_id"`
 }
 
 const (
 	IMSystemTypeBotControlGranted  = "bot_control_granted"
 	IMSystemTypeBotControlReleased = "bot_control_released"
+	// IMSystemTypeIdentityLinked is written to the thread when a guest logs in and the thread
+	// is handed over to the authenticated contact. The conversation continues.
+	IMSystemTypeIdentityLinked = "identity_linked"
+	IMSystemTypeMemberRemoved  = "member_removed"
+	// IMSystemTypeThreadMerged is written to a thread absorbed by a contact merge: the
+	// thread is closed and the conversation continues in the survivor thread.
+	IMSystemTypeThreadMerged = "thread_merged"
+	IMSystemTypeTransfer     = "transfer"
 )
 
 type IMSystem struct {
