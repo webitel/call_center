@@ -30,6 +30,10 @@ func (l *LayeredMQ) Close() {
 	l.MQLayer.Close()
 }
 
+func (l *LayeredMQ) Ping(ctx context.Context) error {
+	return l.MQLayer.Ping(ctx)
+}
+
 func (l *LayeredMQ) ConsumeCallEvent() <-chan model.CallActionData {
 	return l.MQLayer.ConsumeCallEvent()
 }
@@ -44,6 +48,10 @@ func (l *LayeredMQ) QueueEvent() QueueEvent {
 
 func (l *LayeredMQ) ConsumeIMEvent() <-chan model.IMMessage {
 	return l.MQLayer.ConsumeIMEvent()
+}
+
+func (l *LayeredMQ) ConsumeSystemSettingEvent() <-chan model.SystemSettingEvent {
+	return l.MQLayer.ConsumeSystemSettingEvent()
 }
 
 func (l *LayeredMQ) AgentChangeStatus(domainId, userId int64, e E) *model.AppError {

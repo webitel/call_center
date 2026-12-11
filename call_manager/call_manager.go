@@ -3,6 +3,7 @@ package call_manager
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/webitel/call_center/mq"
 	"github.com/webitel/call_center/utils"
 	"github.com/webitel/engine/pkg/discovery"
+	"github.com/webitel/storage/pkg/sysurl"
 	"github.com/webitel/wlog"
 )
 
@@ -20,6 +22,11 @@ const (
 	MAX_CALL_EXPIRE_CACHE = 60 * 60 * 24 //day
 
 	WATCHER_INTERVAL = 1000 * 5 // 30s
+)
+
+var (
+	ErrNoConnection = errors.New("no freeswitch connection registered")
+	ErrNotReady     = errors.New("no freeswitch connection is ready")
 )
 
 type CallManager interface {
@@ -31,8 +38,11 @@ type CallManager interface {
 	InboundCallQueue(call *model.Call, ringtone string, vars map[string]string) (Call, *model.AppError)
 	ConnectCall(call *model.Call, ringtone string) (Call, *model.AppError)
 	CountConnection() int
+	Ready(ctx context.Context) error
 	GetFlowUri() string
 	RingtoneUri(domainId int64, id int, mimeType string) string
+	MediaUri(domainId int64, id int, mimeType string) string
+	RecordSessionUri(domainId int64, id string) string
 	HangupManyCall(cause string, ids ...string)
 	HangupById(id, node string) *model.AppError
 }
@@ -52,13 +62,15 @@ type CallManagerImpl struct {
 	watcher   *utils.Watcher
 	proxy     string
 	cdr       string
+	sysurl    *sysurl.Builder
 	startOnce sync.Once
 	log       *wlog.Logger
 }
 
-func NewCallManager(nodeId string, serviceDiscovery discovery.ServiceDiscovery, mq mq.MQ, log *wlog.Logger) CallManager {
+func NewCallManager(nodeId string, serviceDiscovery discovery.ServiceDiscovery, mq mq.MQ, sysURL *sysurl.Builder, log *wlog.Logger) CallManager {
 	return &CallManagerImpl{
 		nodeId: nodeId,
+		sysurl: sysURL,
 		log: log.With(
 			wlog.Namespace("context"),
 			wlog.String("name", "call manager"),
@@ -325,14 +337,41 @@ func (cm *CallManagerImpl) GetFlowUri() string {
 }
 
 func (cm *CallManagerImpl) RingtoneUri(domainId int64, id int, mimeType string) string {
+	return cm.mediaStreamUri(cm.cdr, domainId, id, mimeType)
+}
+
+func (cm *CallManagerImpl) MediaUri(domainId int64, id int, mimeType string) string {
+	return cm.mediaStreamUri("$${cdr_url}", domainId, id, mimeType)
+}
+
+func (cm *CallManagerImpl) RecordSessionUri(domainId int64, id string) string {
+	link, err := cm.sysurl.RecordingUpload(domainId, id, model.CallRecordFileTemplate, "mp3", nil)
+	if err != nil {
+		cm.log.Error("build record session link", wlog.Err(err))
+		return ""
+	}
+
+	return "http_cache://http://$${cdr_url}" + link
+}
+
+func (cm *CallManagerImpl) mediaStreamUri(host string, domainId int64, id int, mimeType string) string {
+	var protocol, format string
 	switch mimeType {
 	case "audio/mp3", "audio/mpeg":
-		return fmt.Sprintf("shout://%s/sys/media/%d/stream?domain_id=%d&.mp3", cm.cdr, id, domainId)
+		protocol, format = "shout://", "mp3"
 	case "audio/wav":
-		return fmt.Sprintf("http_cache://http://%s/sys/media/%d/stream?domain_id=%d&.wav", cm.cdr, id, domainId)
+		protocol, format = "http_cache://http://", "wav"
 	default:
 		return ""
 	}
+
+	link, err := cm.sysurl.MediaStream(domainId, int64(id), format)
+	if err != nil {
+		cm.log.Error("build media stream link", wlog.Err(err))
+		return ""
+	}
+
+	return protocol + host + link
 }
 
 func (cm *CallManagerImpl) registerConnection(v *discovery.ServiceConnection) {
@@ -440,4 +479,21 @@ func (cm *CallManagerImpl) removeFromCacheCall(call Call) {
 
 func (cm *CallManagerImpl) CountConnection() int {
 	return len(cm.poolConnections.All())
+}
+
+// Ready reports whether any FreeSWITCH connection is usable. All, not
+// getApiConnection: that advances the round-robin marker used by real calls.
+func (cm *CallManagerImpl) Ready(context.Context) error {
+	conns := cm.poolConnections.All()
+	if len(conns) == 0 {
+		return ErrNoConnection
+	}
+
+	for _, conn := range conns {
+		if conn != nil && conn.Ready() {
+			return nil
+		}
+	}
+
+	return ErrNotReady
 }

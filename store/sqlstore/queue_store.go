@@ -49,6 +49,7 @@ func (s SqlQueueStore) GetById(id int64) (*model.Queue, *model.AppError) {
 			q.prolongation_time_sec,
 			q.prolongation_is_timeout_retry,
 			q.processing_autosave,
+			nullif(q.payload->>'agent_ringtone', '') as agent_ringtone,
 			f.mime_type as ringtone_type,
 			(
 				select
@@ -124,4 +125,23 @@ where q.id = :QueueId
 	}
 
 	return model.Int64Array(res), nil
+}
+
+func (s SqlQueueStore) RecordAllCalls(domainID int64) (bool, *model.AppError) {
+	var res bool
+
+	err := s.GetReplica().SelectOne(&res, `select coalesce((select s.value::bool
+                 from call_center.system_settings s
+                 where s.domain_id = :DomainId
+                   and s.name = :Name
+                   and jsonb_typeof(s.value) = 'boolean'), false)`, map[string]any{
+		"DomainId": domainID,
+		"Name":     model.SysNameRecordAllCalls,
+	})
+	if err != nil {
+		return false, model.NewAppError("SqlQueueStore.RecordAllCalls", "store.sql_queue.record_all_calls.app_error", nil,
+			fmt.Sprintf("domain_id=%v, %s", domainID, err.Error()), http.StatusInternalServerError)
+	}
+
+	return res, nil
 }

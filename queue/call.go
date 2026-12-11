@@ -47,8 +47,20 @@ func (queue *CallingQueue) SetRecordings(call call_manager.Call, all, mono bool)
 	call.SetRecordings(queue.domainId, all, mono)
 }
 
+func (queue *CallingQueue) RecordAllCalls() bool {
+	return queue.queueManager.app.RecordAllCalls(queue.domainId)
+}
+
+func bridgeRecordings(recordAllCalls, recordings, mono, all bool) (bool, bool, bool) {
+	if !recordings && recordAllCalls {
+		return true, false, true
+	}
+
+	return recordings, mono, all
+}
+
 func (queue *CallingQueue) HasRingtone() bool {
-	return queue.ringtoneUri != nil
+	return queue.ringtone != nil
 }
 
 func (queue *CallingQueue) Ringtone() *model.RingtoneFile {
@@ -60,6 +72,12 @@ func (queue *CallingQueue) SetHoldMusic(callRequest *model.CallRequest) {
 		hm := queue.CallManager().RingtoneUri(queue.domainId, queue.HoldMusic.Id, queue.HoldMusic.Type)
 		callRequest.Variables["hold_music"] = hm
 		callRequest.Variables["transfer_ringback"] = hm
+	}
+}
+
+func (queue *CallingQueue) SetAgentRingtone(callRequest *model.CallRequest) {
+	if queue.agentRingtone != "" {
+		callRequest.Variables[model.QUEUE_AGENT_RINGTONE_FIELD] = queue.agentRingtone
 	}
 }
 
@@ -100,11 +118,11 @@ func (queue *CallingQueue) SetAmdCall(callRequest *model.CallRequest, amd *model
 			Args:    amd.ToArgs(),
 		})
 
-		if queue.amdPlaybackFileUri != nil {
+		if queue.amdPlaybackFile != nil {
 			// TODO BroadcastPlaybackFile - blocking call
 			callRequest.Applications = append(callRequest.Applications, &model.CallRequestApplication{
 				AppName: "playback",
-				Args:    *queue.amdPlaybackFileUri,
+				Args:    queue.CallManager().MediaUri(queue.domainId, queue.amdPlaybackFile.Id, queue.amdPlaybackFile.Type),
 			})
 		}
 
@@ -194,6 +212,7 @@ func (queue *CallingQueue) AgentCallRequest(agent agent_manager.AgentObject, at 
 	}
 
 	queue.SetHoldMusic(cr)
+	queue.SetAgentRingtone(cr)
 
 	if queue.id > 0 {
 		cr.Variables[model.QUEUE_ID_FIELD] = fmt.Sprintf("%d", queue.Id())
@@ -208,7 +227,7 @@ func (queue *CallingQueue) AgentCallRequest(agent agent_manager.AgentObject, at 
 		cr.Applications = append([]*model.CallRequestApplication{
 			{
 				AppName: "playback",
-				Args:    model.RingtoneUri(agent.DomainId(), agent.GreetingMedia().Id, agent.GreetingMedia().Type),
+				Args:    queue.CallManager().MediaUri(agent.DomainId(), agent.GreetingMedia().Id, agent.GreetingMedia().Type),
 			},
 		}, apps...)
 	} else {
@@ -340,7 +359,7 @@ func IsHuman(call call_manager.Call, amd *model.QueueAmdSettings) bool {
 		if aiAmd.Error != "" || aiAmd.Result == "undefined" {
 			return answered // TODO ? DEV-3338
 		}
-		for _, v := range amd.PositiveTags {
+		for _, v := range amd.PositiveLabels() {
 			if v == aiAmd.Result {
 				if !answered && call.HangupAt() == 0 { // TODO ? DEV-3338
 					call.Hangup(model.CALL_HANGUP_NORMAL_UNSPECIFIED, false, nil)
