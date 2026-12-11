@@ -1,7 +1,9 @@
 package rabbit
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -27,16 +29,29 @@ const (
 	// goroutine that reads AMQP deliveries, so a repeated wait would stop every stream -
 	// a stuck chat consumer would take call events down with it.
 	ENQUEUE_TIMEOUT = time.Second * 2
+
+	// CALL_EVENT_LAG_WARN is the delay between FreeSWITCH creating a call event and this
+	// node reading it from AMQP above which the lag is logged as a warning. It measures FS
+	// publish plus RabbitMQ delivery and includes the clock offset between FS and this node.
+	CALL_EVENT_LAG_WARN = 500
+
+	QUEUE_TYPE_QUORUM  = "quorum"
+	QUEUE_TYPE_CLASSIC = "classic"
 )
 
 const (
 	EXIT_DECLARE_EXCHANGE = 110
 )
 
+var (
+	errConnectionClosed = errors.New("amqp: connection is closed")
+	errChannelClosed    = errors.New("amqp: channel is closed")
+)
+
 type AMQP struct {
 	settings           *model.MessageQueueSettings
-	connection         *amqp.Connection
-	channel            *amqp.Channel
+	connection         atomic.Pointer[amqp.Connection]
+	channel            atomic.Pointer[amqp.Channel]
 	errorChan          chan *amqp.Error
 	stop               chan struct{}
 	stopped            chan struct{}
@@ -47,12 +62,14 @@ type AMQP struct {
 	callEvent          chan model.CallActionData
 	chatEvent          chan model.ChatEvent
 	imEvent            chan model.IMMessage
+	systemSettingEvent chan model.SystemSettingEvent
 	queueEvent         mq.QueueEvent
 	log                *wlog.Logger
 
-	callStalled atomic.Bool
-	chatStalled atomic.Bool
-	imStalled   atomic.Bool
+	callStalled          atomic.Bool
+	chatStalled          atomic.Bool
+	imStalled            atomic.Bool
+	systemSettingStalled atomic.Bool
 }
 
 type BotGrantedMessageAgent struct {
@@ -87,16 +104,38 @@ func NewRabbitMQ(settings model.MessageQueueSettings, nodeName string, log *wlog
 		chatEvent: make(chan model.ChatEvent, 100),
 		imEvent:   make(chan model.IMMessage, 100),
 		nodeName:  nodeName,
+
+		systemSettingEvent: make(chan model.SystemSettingEvent, 100),
 		log: log.With(
 			wlog.Namespace("context"),
 			wlog.String("protocol", "amqp"),
 			wlog.String("name", "rabbit"),
 		),
 	}
+	switch settings.QueueType {
+	case QUEUE_TYPE_QUORUM, QUEUE_TYPE_CLASSIC:
+	default:
+		mq_.log.Warn(fmt.Sprintf("unknown amqp queue type \"%s\", use %s", settings.QueueType, QUEUE_TYPE_QUORUM))
+		mq_.settings.QueueType = QUEUE_TYPE_QUORUM
+	}
 	mq_.queueEvent = NewQueueMQ(mq_)
 	mq_.initConnection()
 	go mq_.listen()
 	return mq_
+}
+
+func (a *AMQP) Ping(context.Context) error {
+	conn := a.connection.Load()
+	if conn == nil || conn.IsClosed() {
+		return errConnectionClosed
+	}
+
+	ch := a.channel.Load()
+	if ch == nil || ch.IsClosed() {
+		return errChannelClosed
+	}
+
+	return nil
 }
 
 func (a *AMQP) QueueEvent() mq.QueueEvent {
@@ -149,10 +188,32 @@ func (a *AMQP) readMessage(msg *amqp.Delivery) {
 		if ev.Event == "heartbeat" {
 			return // TODO
 		}
+		if ev.Timestamp > 0 {
+			lag := model.GetMillis() - ev.Timestamp
+			lagLog := log.Debug
+			if lag >= CALL_EVENT_LAG_WARN {
+				lagLog = log.Warn
+			}
+			lagLog(fmt.Sprintf("call %s event %s received with lag %dms", ev.Id, ev.Event, lag),
+				wlog.String("call_id", ev.Id),
+				wlog.String("event", ev.Event),
+				wlog.Int64("lag_ms", lag),
+			)
+		}
 		enqueue(a, a.callEvent, &a.callStalled, ev, "call")
 
 	case model.ChatExchange:
 		a.readChatEvent(msg.Body, msg.RoutingKey, log)
+
+	case model.EventExchange:
+		ev, err := model.NewSystemSettingEventFromRoutingKey(msg.RoutingKey)
+		if err != nil {
+			log.Error(err.Error(), wlog.Err(err))
+
+			return
+		}
+
+		enqueue(a, a.systemSettingEvent, &a.systemSettingStalled, ev, "system_setting")
 
 	default:
 		log.Error(fmt.Sprintf("no handler for message %s", string(msg.Body)))
@@ -191,8 +252,6 @@ func (a *AMQP) readChatEvent(data []byte, rk string, log *wlog.Logger) {
 		)
 		return
 	}
-
-	// fmt.Println(string(data))
 
 	enqueue(a, a.chatEvent, &a.chatStalled, model.ChatEvent{
 		Name:     rks[1],
@@ -252,14 +311,18 @@ func (a *AMQP) initConnection() {
 		os.Exit(1)
 	}
 	a.connectionAttempts++
-	a.connection, err = amqp.Dial(a.settings.Url)
+	var conn *amqp.Connection
+	conn, err = amqp.Dial(a.settings.Url)
+	a.connection.Store(conn)
 	if err != nil {
 		a.log.Critical(fmt.Sprintf("Failed to open AMQP connection to err:%v", err.Error()))
 		time.Sleep(time.Second * RECONNECT_SEC)
 		a.initConnection()
 	} else {
 		a.connectionAttempts = 0
-		a.channel, err = a.connection.Channel()
+		var ch *amqp.Channel
+		ch, err = conn.Channel()
+		a.channel.Store(ch)
 
 		if err != nil {
 			a.log.Critical(fmt.Sprintf("Failed to open AMQP channel to err:%v", err.Error()))
@@ -271,7 +334,7 @@ func (a *AMQP) initConnection() {
 				panic(err.Error())
 			}
 			a.errorChan = make(chan *amqp.Error, 1)
-			a.channel.NotifyClose(a.errorChan)
+			ch.NotifyClose(a.errorChan)
 			if a.settings.UseIM {
 				a.subscribeIM()
 			}
@@ -279,24 +342,41 @@ func (a *AMQP) initConnection() {
 	}
 }
 
+// nodeQueueArgs are the arguments of the queues this node declares for itself.
+func (a *AMQP) nodeQueueArgs() amqp.Table {
+	return amqp.Table{
+		"x-queue-type": a.settings.QueueType,
+		"x-expires":    10000, // delete after 10s
+	}
+}
+
+// nodeQueueName keeps the quorum name unchanged and gives other types their own name:
+// redeclaring an existing queue with another type fails, and the old queue of this node
+// may still live for x-expires after a restart.
+func (a *AMQP) nodeQueueName() string {
+	name := fmt.Sprintf("callcenter.%s", a.nodeName)
+	if a.settings.QueueType != QUEUE_TYPE_QUORUM {
+		name += "." + a.settings.QueueType
+	}
+	return name
+}
+
 func (a *AMQP) connect() error {
 	var err error
-	a.queue, err = a.channel.QueueDeclare(
-		fmt.Sprintf("callcenter.%s", a.nodeName),
+	ch := a.channel.Load()
+	a.queue, err = ch.QueueDeclare(
+		a.nodeQueueName(),
 		true,
 		false,
 		false,
 		false,
-		amqp.Table{
-			"x-queue-type": "quorum",
-			"x-expires":    10000, // delete after 10s
-		},
+		a.nodeQueueArgs(),
 	)
 	if err != nil {
 		return err
 	}
 
-	a.delivery, err = a.channel.Consume(
+	a.delivery, err = ch.Consume(
 		a.queue.Name,
 		model.NewId(),
 		true,
@@ -309,16 +389,22 @@ func (a *AMQP) connect() error {
 		return err
 	}
 
-	err = a.channel.QueueBind(a.queue.Name, "#", model.ChatExchange, true, nil)
+	err = ch.QueueBind(a.queue.Name, "#", model.ChatExchange, true, nil)
 	if err != nil {
 		return err
 	}
 
-	return a.channel.QueueBind(a.queue.Name, fmt.Sprintf(model.CallRoutingTemplate, a.nodeName), model.CallExchange, true, nil)
+	err = ch.QueueBind(a.queue.Name, fmt.Sprintf("%s.%s.#", model.SystemSettingsObjectName, model.SysNameRecordAllCalls),
+		model.EventExchange, true, nil)
+	if err != nil {
+		return err
+	}
+
+	return ch.QueueBind(a.queue.Name, fmt.Sprintf(model.CallRoutingTemplate, a.nodeName), model.CallExchange, true, nil)
 }
 
 func (a *AMQP) initExchange() {
-	err := a.channel.ExchangeDeclare(
+	err := a.channel.Load().ExchangeDeclare(
 		model.CallCenterExchange,
 		"topic",
 		true,
@@ -327,6 +413,18 @@ func (a *AMQP) initExchange() {
 		false,
 		nil,
 	)
+	if err == nil {
+		err = a.channel.Load().ExchangeDeclare(
+			model.EventExchange,
+			"topic",
+			true,
+			false,
+			false,
+			false,
+			nil,
+		)
+	}
+
 	if err != nil {
 		a.log.Critical(fmt.Sprintf("Failed to declare AMQP exchange to err:%v", err.Error()),
 			wlog.Err(err),
@@ -339,16 +437,15 @@ func (a *AMQP) initExchange() {
 func (a *AMQP) subscribeIM() {
 	imQueueName := fmt.Sprintf("%s.%s.any", model.IMQueueNamePrefix, model.NewId()[0:8])
 
-	imQueue, err := a.channel.QueueDeclare(
+	ch := a.channel.Load()
+
+	imQueue, err := ch.QueueDeclare(
 		imQueueName,
 		true,
 		false,
 		false,
 		true,
-		amqp.Table{
-			"x-queue-type": "quorum",
-			"x-expires":    10000, // delete after 10s
-		},
+		a.nodeQueueArgs(),
 	)
 	if err != nil {
 		wlog.Critical(fmt.Sprintf("Failed to declare AMQP queue %v to err:%v", imQueueName, err.Error()))
@@ -358,13 +455,13 @@ func (a *AMQP) subscribeIM() {
 		wlog.Debug(fmt.Sprintf("Success declare queue %v connected consumers %v", imQueue.Name, imQueue.Consumers))
 	}
 
-	if err = a.channel.QueueBind(imQueue.Name, "#", model.IMExchange, true, nil); err != nil {
+	if err = ch.QueueBind(imQueue.Name, "#", model.IMExchange, true, nil); err != nil {
 		wlog.Critical(fmt.Sprintf("Error binding queue %s to %s: %s", imQueue.Name, model.IMExchange, err.Error()))
 		time.Sleep(time.Second)
 		os.Exit(1)
 	}
 
-	msgs, err := a.channel.Consume(
+	msgs, err := ch.Consume(
 		imQueue.Name,
 		"",
 		false,
@@ -379,7 +476,7 @@ func (a *AMQP) subscribeIM() {
 		os.Exit(1)
 	}
 
-	if err = a.channel.QueueBind(imQueue.Name, "im_thread.*.bot.control.#", "im_message.events", true, nil); err != nil {
+	if err = ch.QueueBind(imQueue.Name, "im_thread.*.bot.control.#", "im_message.events", true, nil); err != nil {
 		wlog.Critical("[AMQP] during binding IM queue to message exchange", wlog.String("queue", imQueue.Name), wlog.String("exchange", model.IMExchange), wlog.Err(err))
 		panic("error during binding IM queue to message exchange")
 	}
@@ -462,13 +559,13 @@ func (a *AMQP) Close() {
 	close(a.stop)
 	<-a.stopped
 
-	if a.channel != nil {
-		a.channel.Close()
+	if ch := a.channel.Load(); ch != nil {
+		ch.Close()
 		a.log.Debug("close AMQP channel")
 	}
 
-	if a.connection != nil {
-		a.connection.Close()
+	if conn := a.connection.Load(); conn != nil {
+		conn.Close()
 		a.log.Debug("close AMQP connection")
 	}
 }
@@ -479,7 +576,7 @@ func (a *AMQP) SendJSON(key string, data []byte) *model.AppError {
 		wlog.String("routing", key),
 		wlog.String("exchange", model.CallCenterExchange),
 	)
-	err := a.channel.Publish(
+	err := a.channel.Load().Publish(
 		model.CallCenterExchange,
 		key,
 		false,
@@ -502,6 +599,10 @@ func (a *AMQP) ConsumeCallEvent() <-chan model.CallActionData {
 
 func (a *AMQP) ConsumeChatEvent() <-chan model.ChatEvent {
 	return a.chatEvent
+}
+
+func (a *AMQP) ConsumeSystemSettingEvent() <-chan model.SystemSettingEvent {
+	return a.systemSettingEvent
 }
 
 func (a *AMQP) ConsumeIMEvent() <-chan model.IMMessage {

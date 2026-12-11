@@ -41,6 +41,7 @@ type OutboundResourceStore interface {
 type QueueStore interface {
 	GetById(id int64) (*model.Queue, *model.AppError)
 	UserIds(queueId, skipAgentId int) (model.Int64Array, *model.AppError)
+	RecordAllCalls(domainID int64) (bool, *model.AppError)
 }
 
 type MemberStore interface {
@@ -78,7 +79,7 @@ type MemberStore interface {
 	SetDistributeCancel(id int64, description string, nextDistributeSec uint32, stop bool, vars map[string]string) *model.AppError
 
 	SetAttemptFindAgent(id int64) *model.AppError
-	AnswerPredictAndFindAgent(id int64) *model.AppError
+	AnswerPredictAndFindAgent(id int64, holdAgent bool) *model.AppError
 
 	SetAttemptOffering(attemptId int64, agentId *int, agentCallId, memberCallId, destination, display *string) (int64, *model.AppError)
 	SetAttemptBridged(attemptId int64) (int64, *model.AppError)
@@ -117,9 +118,11 @@ type MemberStore interface {
 
 	CleanAttempts(nodeId string) *model.AppError
 	FlipResource(attemptId int64, skippResources []int) (*model.AttemptFlipResource, *model.AppError)
+	FlipCommunication(attemptId int64, tried []int, called bool, maxAttempts uint, perNumbers bool) (*model.AttemptFlipCommunication, *model.AppError)
+	SetAttemptNoResources(attemptId int64, sleep uint64) (*model.AttemptLeaving, *model.AppError)
 
 	Intercept(ctx context.Context, domainId, attemptId int64, agentId int32) (int, *model.AppError)
-	WaitingList() ([]*model.MemberWaitingByUsers, *model.AppError)
+	WaitingList(ctx context.Context) ([]*model.MemberWaitingByUsers, *model.AppError)
 	UpdateProcessingFormAtHistory(ctx context.Context, id int64, formFields map[string]string) *model.AppError
 }
 

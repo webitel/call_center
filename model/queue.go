@@ -43,6 +43,7 @@ const (
 	QUEUE_AGENT_ID_FIELD        = "cc_agent_id"
 	QUEUE_AGENT_NAME_FIELD      = "wbt_agent_name"
 	QUEUE_AGENT_CHAT_NAME_FIELD = "wbt_agent_chat_name"
+	QUEUE_AGENT_RINGTONE_FIELD  = "cc_agent_ringtone"
 	QUEUE_UPDATED_AT_FIELD      = "cc_queue_updated_at"
 
 	QUEUE_NAME_FIELD        = "cc_queue_name"
@@ -79,21 +80,6 @@ type RingtoneFile struct {
 	Type string `json:"type"`
 }
 
-func (r *RingtoneFile) Uri(domainId int64) string {
-	return RingtoneUri(domainId, r.Id, r.Type)
-}
-
-func RingtoneUri(domainId int64, id int, mimeType string) string {
-	switch mimeType {
-	case "audio/mp3", "audio/mpeg":
-		return fmt.Sprintf("shout://$${cdr_url}/sys/media/%d/stream?domain_id=%d&.mp3", id, domainId)
-	case "audio/wav":
-		return fmt.Sprintf("http_cache://http://$${cdr_url}/sys/media/%d/stream?domain_id=%d&.wav", id, domainId)
-	default:
-		return ""
-	}
-}
-
 var ToneList = map[string]string{
 	"none":       "",
 	"default":    "L=1;%(500,500,1000)",
@@ -121,6 +107,7 @@ type Queue struct {
 	TeamId               *int              `json:"team_id" db:"team_id"`
 	RingtoneId           *int              `json:"ringtone_id" db:"ringtone_id"`
 	RingtoneType         *string           `json:"ringtone_type" db:"ringtone_type"`
+	AgentRingtone        *string           `json:"agent_ringtone" db:"agent_ringtone"`
 	SchemaId             *int              `json:"schema_id" db:"schema_id"`
 	DoSchemaId           *int32            `json:"do_schema_id" db:"do_schema_id"`
 	AfterSchemaId        *int32            `json:"after_schema_id" db:"after_schema_id"`
@@ -283,10 +270,28 @@ func (amd *QueueAmdSettings) ToArgs() string {
 	return *amd.buildString
 }
 
-func (amd *QueueAmdSettings) AiTags() string {
+const (
+	AmdAiHumanTag   = "human"
+	AmdAiTimeoutTag = "timeout"
+)
+
+// PositiveLabels returns AI AMD positive labels; "timeout" is always positive
+func (amd *QueueAmdSettings) PositiveLabels() []string {
 	if len(amd.PositiveTags) == 0 {
-		return "human"
+		return []string{AmdAiHumanTag, AmdAiTimeoutTag}
 	}
 
-	return strings.Join(amd.PositiveTags, ",")
+	for _, v := range amd.PositiveTags {
+		if v == AmdAiTimeoutTag {
+			return amd.PositiveTags
+		}
+	}
+
+	labels := make([]string, 0, len(amd.PositiveTags)+1)
+	labels = append(labels, amd.PositiveTags...)
+	return append(labels, AmdAiTimeoutTag)
+}
+
+func (amd *QueueAmdSettings) AiTags() string {
+	return strings.Join(amd.PositiveLabels(), ",")
 }
