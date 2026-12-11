@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const (
@@ -142,6 +144,19 @@ type AttemptFlipResource struct {
 	GatewayUpdatedAt  *int64  `json:"gateway_updated_at" db:"gateway_updated_at"`
 	AllowCall         *bool   `json:"allow_call" db:"allow_call"`
 	CallId            *string `json:"call_id" db:"call_id"`
+}
+
+// AttemptFlipCommunication is the result of moving a predictive attempt to the
+// next communication of its member (sequential communications mode).
+// CommunicationIdx is nil when no communication is left to dial.
+type AttemptFlipCommunication struct {
+	CommunicationIdx  *int          `json:"communication_idx" db:"communication_idx"`
+	Destination       []byte        `json:"destination" db:"destination"`
+	ResourceId        *int64        `json:"resource_id" db:"resource_id"`
+	ResourceUpdatedAt *int64        `json:"resource_updated_at" db:"resource_updated_at"`
+	GatewayUpdatedAt  *int64        `json:"gateway_updated_at" db:"gateway_updated_at"`
+	CallId            *string       `json:"call_id" db:"call_id"`
+	Skipped           pq.Int64Array `json:"skipped" db:"skipped"`
 }
 
 type EventAttempt struct {

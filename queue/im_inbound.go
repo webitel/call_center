@@ -67,11 +67,12 @@ func (m *IMMemberInfo) IsInternalUser() bool {
 }
 
 type IMThreadInfo struct {
-	ID          string         `json:"id"`
-	Subject     string         `json:"subject"`
-	Members     []IMMemberInfo `json:"members"`
-	LastMessage string         `json:"last_msg"`
-	Channel     *IMChannel     `json:"channel,omitempty"`
+	ID             string         `json:"id"`
+	ConversationID string         `json:"conversation_id,omitempty"`
+	Subject        string         `json:"subject"`
+	Members        []IMMemberInfo `json:"members"`
+	LastMessage    string         `json:"last_msg"`
+	Channel        *IMChannel     `json:"channel,omitempty"`
 }
 
 func (i *IMThreadInfo) UseSourceChannelIfExists() {
@@ -117,7 +118,7 @@ type IMThreadCommunication struct {
 	TransferAgentId   int    `json:"transfer_agent_id,omitempty"`
 }
 
-func (t *IMThreadCommunication) Json() []byte {
+func (t *IMThreadCommunication) JSON() []byte {
 	data, _ := json.Marshal(t)
 	return data
 }
@@ -125,13 +126,16 @@ func (t *IMThreadCommunication) Json() []byte {
 // InboundIMQueue represents a queue for inbound instant messaging attempts
 type InboundIMQueue struct {
 	BaseQueue
+
 	settings InboundIMQueueSettings
 }
 
 // InboundIMQueueFromBytes deserializes InboundIMQueueSettings from JSON bytes
 func InboundIMQueueFromBytes(data []byte) InboundIMQueueSettings {
 	var settings InboundIMQueueSettings
+
 	json.Unmarshal(data, &settings)
+
 	return settings
 }
 
@@ -267,7 +271,7 @@ func (queue *InboundIMQueue) run(attempt *Attempt, sess *im.Session, imInfo IMTh
 
 			inviteTimeout = time.NewTimer(inviteDur)
 
-			team.Distribute(queue, agent, NewDistributeEvent(attempt, agent.UserId(), queue, agent, queue.Processing(), sess, task))
+			team.Distribute(queue, agent, NewDistributeEvent(attempt, agent.UserId(), queue, agent, queue.Processing(), sess, task, team.InviteChatTimeout()))
 			team.Offering(attempt, agent, task, sess)
 
 			if alreadyMember {
@@ -415,10 +419,10 @@ func (queue *InboundIMQueue) joinAgent(attempt *Attempt, agent agent_manager.Age
 	}
 
 	if sess.HasPreview() {
-		return sess.UpgradePreviewUser(attempt.Context, agent.UserId())
+		return sess.UpgradePreviewUser(attempt.Context, agent.UserId(), queue.imQueue())
 	}
 
-	return sess.AddMemberUser(attempt.Context, agent.UserId())
+	return sess.AddMemberUser(attempt.Context, agent.UserId(), queue.imQueue())
 }
 
 // transferAgent replaces the transfer initiator with the accepted agent in one gateway call
@@ -426,13 +430,18 @@ func (queue *InboundIMQueue) joinAgent(attempt *Attempt, agent agent_manager.Age
 func (queue *InboundIMQueue) transferAgent(attempt *Attempt, agent agent_manager.AgentObject, sess *im.Session, imInfo IMThreadCommunication) error {
 	queue.removePreview(attempt, agent, sess)
 
-	if err := sess.TransferMemberUser(attempt.Context, agent.UserId(), imInfo.TransferFrom); err != nil {
+	if err := sess.TransferMemberUser(attempt.Context, agent.UserId(), imInfo.TransferFrom, queue.imQueue()); err != nil {
 		return err
 	}
 
 	queue.queueManager.completeIMTransfer(imInfo.TransferAttemptId, attempt, agent)
 
 	return nil
+}
+
+// imQueue is the queue reported to im-gateway as the one through which the agent receives the thread.
+func (queue *InboundIMQueue) imQueue() im.Queue {
+	return im.Queue{Id: int64(queue.Id()), Name: queue.Name()}
 }
 
 // handleTimeoutTick processes periodic timeout checks

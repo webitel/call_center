@@ -33,6 +33,8 @@ type CallCommands interface {
 	UpdateCid(id, number, name string) *AppError
 	ParkPlaybackFile(id, path, leg string) *AppError
 	BreakPark(id string, vars map[string]string) *AppError
+	// BlindTransferSchema moves the call into the routing schema schemaId (flow_manager runs it).
+	BlindTransferSchema(id, destination string, schemaId int, vars map[string]string) *AppError
 
 	Close() error
 }

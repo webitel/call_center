@@ -3,14 +3,22 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
+	"time"
 
 	"github.com/pkg/errors"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
 	"github.com/webitel/engine/pkg/wbt/flow"
-	otelsdk "github.com/webitel/webitel-go-kit/otel/sdk"
+	"github.com/webitel/storage/pkg/sysurl"
+	"github.com/webitel/webitel-go-kit/infra/health"
+	healthhttp "github.com/webitel/webitel-go-kit/infra/health/http"
+	"github.com/webitel/webitel-go-kit/infra/health/sdnotify"
+	otelhealth "github.com/webitel/webitel-go-kit/infra/otel/instrumentation/health"
+	otelsdk "github.com/webitel/webitel-go-kit/infra/otel/sdk"
+	"github.com/webitel/webitel-go-kit/pkg/presign"
 	"github.com/webitel/wlog"
 
 	"github.com/webitel/call_center/agent_manager"
@@ -26,14 +34,14 @@ import (
 	"github.com/webitel/call_center/store"
 	"github.com/webitel/call_center/store/sqlstore"
 	"github.com/webitel/call_center/trigger"
-
 	// -------------------- plugin(s) -------------------- //
-	_ "github.com/webitel/webitel-go-kit/otel/sdk/log/otlp"
-	_ "github.com/webitel/webitel-go-kit/otel/sdk/log/stdout"
-	_ "github.com/webitel/webitel-go-kit/otel/sdk/metric/otlp"
-	_ "github.com/webitel/webitel-go-kit/otel/sdk/metric/stdout"
-	_ "github.com/webitel/webitel-go-kit/otel/sdk/trace/otlp"
-	_ "github.com/webitel/webitel-go-kit/otel/sdk/trace/stdout"
+	_ "github.com/webitel/webitel-go-kit/infra/otel/sdk/log/otlp"
+	_ "github.com/webitel/webitel-go-kit/infra/otel/sdk/log/stdout"
+	_ "github.com/webitel/webitel-go-kit/infra/otel/sdk/metric/otlp"
+	_ "github.com/webitel/webitel-go-kit/infra/otel/sdk/metric/prometheus"
+	_ "github.com/webitel/webitel-go-kit/infra/otel/sdk/metric/stdout"
+	_ "github.com/webitel/webitel-go-kit/infra/otel/sdk/trace/otlp"
+	_ "github.com/webitel/webitel-go-kit/infra/otel/sdk/trace/stdout"
 )
 
 type App struct {
@@ -44,7 +52,6 @@ type App struct {
 	Log            *wlog.Logger
 	configFile     string
 	config         atomic.Value
-	newStore       func() store.Store
 	cluster        cluster.Cluster
 	engine         engine.Engine
 	dialing        queue.Dialing
@@ -54,6 +61,7 @@ type App struct {
 	flowManager    flow.FlowManager
 	chatManager    *chat.ChatManager
 	triggerManager *trigger.Manager
+	health         *health.Registry
 
 	ctx              context.Context
 	otelShutdownFunc otelsdk.ShutdownFunc
@@ -115,16 +123,33 @@ func New(options ...string) (outApp *App, outErr error) {
 
 	app.Log.Info("server is initializing...")
 
-	if app.newStore == nil {
-		app.newStore = func() store.Store {
-			return store.NewLayeredStore(sqlstore.NewSqlSupplier(app.Config().SqlSettings))
-		}
+	healthLog := slog.New(wlog.NewSlogHandler(app.Log))
+
+	var healthMetrics *otelhealth.Transport
+	if config.Log.Otel {
+		healthMetrics = otelhealth.NewTransport()
 	}
 
-	app.Store = app.newStore()
-	app.MQ = mq.NewMQ(rabbit.NewRabbitMQ(app.Config().MessageQueueSettings, app.GetInstanceId(), app.Log))
+	// nil when NOTIFY_SOCKET is unset or HEALTH_ADDRESS is empty; WithTransport skips nil.
+	app.health = health.New(health.DefaultConfig(), healthLog,
+		health.WithTransport(sdnotify.New(
+			sdnotify.WithLogger(healthLog),
+			sdnotify.WithStartTimeout(time.Duration(config.Health.StartTimeout)*time.Second),
+		)),
+		health.WithTransport(healthhttp.NewServer(config.Health.Address, healthhttp.WithLogger(healthLog))),
+		health.WithTransport(healthMetrics),
+	)
+	if err := app.health.Start(app.ctx); err != nil {
+		return nil, fmt.Errorf("unable to start health registry: %w", err)
+	}
 
-	if cl, err := cluster.NewCluster(*app.id, app.Config().DiscoverySettings.Url, app.Store.Cluster(), app.Log); err != nil {
+	sqlSupplier := sqlstore.NewSqlSupplier(app.Config().SqlSettings)
+
+	app.Store = store.NewLayeredStore(sqlSupplier)
+	app.MQ = mq.NewMQ(rabbit.NewRabbitMQ(app.Config().MessageQueueSettings, app.GetInstanceId(), app.Log))
+	go app.listenSystemSettingEvents(app.MQ.ConsumeSystemSettingEvent())
+
+	if cl, err := cluster.NewCluster(*app.id, app.Config().DiscoverySettings.Url, app.Store.Cluster(), app.health.ReadyFunc(), app.Log); err != nil {
 		return nil, err
 	} else {
 		app.cluster = cl
@@ -137,17 +162,33 @@ func New(options ...string) (outApp *App, outErr error) {
 	app.IM = im.NewClient(config.DiscoverySettings.Url, app.MQ.ConsumeIMEvent(), app.Log, t)
 	app.IM.Start()
 
-	app.GrpcServer = NewGrpcServer(app.Config().ServerSettings, app.Log)
+	if app.GrpcServer, err = NewGrpcServer(app.Config().ServerSettings, app.Log); err != nil {
+		return nil, errors.Wrapf(err, "unable to initialize grpc server")
+	}
 
 	if err := app.cluster.Setup(); err != nil {
 		return nil, errors.Wrapf(err, "unable to initialize cluster")
 	}
 
-	if err := app.cluster.Start(app.GrpcServer.GetPublicInterface()); err != nil {
+	advertise, err := app.GrpcServer.AdvertiseAddr()
+	if err != nil {
+		return nil, errors.Wrapf(err, "resolve grpc advertise address; set GRPC_ADDR to a specific IP")
+	}
+
+	if err := app.cluster.Start(advertise.Addr().String(), int(advertise.Port())); err != nil {
 		return nil, err
 	}
 
-	app.callManager = call_manager.NewCallManager(app.GetInstanceId(), app.Cluster().ServiceDiscovery(), app.MQ, app.Log)
+	mac, err := presign.NewMAC()
+	if err != nil {
+		return nil, errors.Wrap(err, "sys url signer")
+	}
+	sysURL, err := sysurl.NewBuilder(mac)
+	if err != nil {
+		return nil, err
+	}
+
+	app.callManager = call_manager.NewCallManager(app.GetInstanceId(), app.Cluster().ServiceDiscovery(), app.MQ, sysURL, app.Log)
 	app.callManager.Start()
 
 	emailQueueBatch := 0
@@ -183,8 +224,16 @@ func New(options ...string) (outApp *App, outErr error) {
 		return nil, err
 	}
 
+	// Critical is node-local only: a shared one drops the whole fleet at once.
+	app.health.Critical(health.SystemGRPC, health.ListenerCheck(app.GrpcServer.Listener()))
+	app.health.Informational("freeswitch", app.callManager.Ready)
+	app.health.Informational(health.SystemPostgreSQL, sqlSupplier.Ping)
+	app.health.Informational(health.SystemRabbitMQ, app.MQ.Ping)
+
 	return app, outErr
 }
+
+func (app *App) Context() context.Context { return app.ctx }
 
 func (app *App) IsReady() bool {
 	// TODO check connect to db, rabbit, grpc
@@ -209,6 +258,17 @@ func (app *App) QueueSettings() model.QueueSettings {
 
 func (app *App) Shutdown() {
 	app.Log.Info("stopping Server...")
+
+	if app.health != nil {
+		ctx, cancel := context.WithTimeout(context.Background(),
+			time.Duration(app.Config().Health.StopTimeout)*time.Second)
+
+		if err := app.health.Shutdown(ctx); err != nil {
+			app.Log.Error(fmt.Sprintf("health shutdown: %s", err.Error()), wlog.Err(err))
+		}
+
+		cancel()
+	}
 
 	if app.cluster != nil {
 		app.cluster.Stop()

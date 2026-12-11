@@ -208,6 +208,11 @@ func (ss *SqlSupplier) WithTransaction(ctx context.Context, fn func(ex gorp.SqlE
 	return tx.Commit()
 }
 
+// Ping reports whether the master connection is usable.
+func (ss *SqlSupplier) Ping(ctx context.Context) error {
+	return ss.master.Db.PingContext(ctx)
+}
+
 func (ss *SqlSupplier) GetReplica() *gorp.DbMap {
 	if len(ss.settings.DataSourceReplicas) == 0 || ss.lockedToMaster {
 		return ss.GetMaster()
