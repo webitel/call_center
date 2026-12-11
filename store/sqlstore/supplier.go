@@ -193,6 +193,21 @@ func (ss *SqlSupplier) GetMaster() *gorp.DbMap {
 	return ss.master
 }
 
+// WithTransaction runs fn in a master transaction; Begin waits for a pooled connection only until ctx expires.
+func (ss *SqlSupplier) WithTransaction(ctx context.Context, fn func(ex gorp.SqlExecutor) error) error {
+	// gorp's WithContext returns a SqlExecutor, while Begin is only on *DbMap.
+	tx, err := ss.master.WithContext(ctx).(*gorp.DbMap).Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if err = fn(tx.WithContext(ctx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // Ping reports whether the master connection is usable.
 func (ss *SqlSupplier) Ping(ctx context.Context) error {
 	return ss.master.Db.PingContext(ctx)

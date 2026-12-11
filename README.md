@@ -1,1 +1,24 @@
 # call_center
+
+## Email distribution
+
+Inbound Email Queues (queue type 11) are distributed to agents by the generic
+`cc_distribute` cycle. It is off by default.
+
+To enable it:
+
+1. Install the `cc_sql` 1.5 extension on every PostgreSQL server and run
+   `ALTER EXTENSION cc_sql UPDATE TO '1.5'`.
+2. A clean installation gets the Email schema from `call_center-schema.sql`.
+   An existing database applies, after the release migrations including `WTEL-10766.sql`,
+   in order, from `store/sqlstore/migration/26.dev/`:
+   `email_queue_join.sql`, `email_distribution.sql`, `email_last_bridged_indexes.sql`.
+   `email_last_bridged_indexes.sql` uses `CREATE INDEX CONCURRENTLY`, so run it outside a transaction.
+3. Deploy `call_center`, then `flow_manager`, and set `EMAIL_DISTRIBUTION=true` on every node.
+
+| Flag | Environment | Default | Meaning |
+|---|---|---|---|
+| `email_distribution` | `EMAIL_DISTRIBUTION` | `false` | Include Email queues in the distribution cycle |
+| `email_distribution_queue_batch` | `EMAIL_DISTRIBUTION_QUEUE_BATCH` | `50` | Assignments per queue in one cycle |
+
+Startup fails when Email distribution is on and the queue batch is not positive.
