@@ -60,8 +60,8 @@ func (am *agentManager) SetHookAutoOfflineAgent(hook HookAutoOfflineAgent) {
 
 func (am *agentManager) Start() {
 	am.log.Debug("starting agent service")
-	am.watcher = utils.MakeWatcher("AgentManager", watcherPollingInterval, am.changeDeadlineState)
 	am.startOnce.Do(func() {
+		am.watcher = utils.MakeWatcher("AgentManager", watcherPollingInterval, am.changeDeadlineState)
 		go am.watcher.Start()
 	})
 }
@@ -262,7 +262,9 @@ func (am *agentManager) changeDeadlineState() {
 		for _, v := range items {
 			if a, _ := am.GetAgent(v.Id, v.UpdatedAt); a != nil {
 				var s *string
-				if v.Ws || v.Sip || v.ReasonSca || v.ReasonNoCCLicense {
+				if v.ReasonDeactivated {
+					s = model.NewString("system/deactivated")
+				} else if v.Ws || v.Sip || v.ReasonSca || v.ReasonNoCCLicense {
 					s = model.NewString("system")
 					if v.ReasonSca {
 						*s = *s + "/screen_control"
