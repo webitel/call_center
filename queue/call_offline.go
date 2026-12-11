@@ -153,6 +153,8 @@ func (queue *OfflineCallQueue) run(team *agentTeam, attempt *Attempt, agent agen
 
 	queue.SetHoldMusic(callRequest)
 
+	recordings, recordMono, recordAll := bridgeRecordings(queue.RecordAllCalls(), queue.Recordings, queue.RecordMono, queue.RecordAll)
+
 	callRequest.Applications = append(callRequest.Applications, &model.CallRequestApplication{
 		AppName: "bridge",
 		Args: attempt.resource.Gateway().Bridge(model.BridgeRequest{
@@ -163,15 +165,16 @@ func (queue *OfflineCallQueue) run(team *agentTeam, attempt *Attempt, agent agen
 			Destination: attempt.Destination(),
 			Display:     callerIdNumber,
 			Timeout:     queue.OriginateTimeout,
-			Recordings:  queue.Recordings,
-			RecordMono:  queue.RecordMono,
-			RecordAll:   queue.RecordAll,
+			Recordings:  recordings,
+			RecordMono:  recordMono,
+			RecordAll:   recordAll,
+			RecordUri:   queue.CallManager().RecordSessionUri(attempt.resource.Gateway().DomainId, call.Id()),
 		}),
 	})
 
 	attempt.agentChannel = call
 
-	team.Distribute(queue, agent, NewDistributeEvent(attempt, agent.UserId(), queue, agent, queue.Processing(), nil, call))
+	team.Distribute(queue, agent, NewDistributeEvent(attempt, agent.UserId(), queue, agent, queue.Processing(), nil, call, team.CallTimeout()))
 	call.Invite()
 
 	calling := true

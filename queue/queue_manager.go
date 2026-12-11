@@ -34,6 +34,8 @@ const (
 )
 
 type Manager struct {
+	sync.Mutex
+
 	wg               sync.WaitGroup
 	app              App
 	attemptCount     int64
@@ -51,15 +53,20 @@ type Manager struct {
 	waitChannelClose bool
 	bridgeSleep      time.Duration
 	log              *wlog.Logger
-	sync.Mutex
 }
 
 var errNotFoundConnection = model.NewAppError("QM", "qm.connection.not_found", nil, "Not found", http.StatusNotFound)
 
 var queueGroup singleflight.Group
 
-func NewQueueManager(app App, s store.Store, m mq.MQ, callManager call_manager.CallManager, resourceManager *ResourceManager,
-	agentManager agent_manager.AgentManager, bridgeSleep time.Duration,
+func NewQueueManager(
+	app App,
+	s store.Store,
+	m mq.MQ,
+	callManager call_manager.CallManager,
+	resourceManager *ResourceManager,
+	agentManager agent_manager.AgentManager,
+	bridgeSleep time.Duration,
 ) *Manager {
 	return &Manager{
 		store:            s,
@@ -379,7 +386,7 @@ func (qm *Manager) DistributeCall(_ context.Context, in *cc.CallJoinToQueueReque
 	ringtone := ""
 	if in.WaitingMusic != nil {
 		if in.WaitingMusic.Id != 0 && in.WaitingMusic.Type != "" {
-			ringtone = fmt.Sprintf("wbt_queue_playback::%s", model.RingtoneUri(in.DomainId, int(in.WaitingMusic.Id), in.WaitingMusic.Type))
+			ringtone = fmt.Sprintf("wbt_queue_playback::%s", qm.callManager.MediaUri(in.DomainId, int(in.WaitingMusic.Id), in.WaitingMusic.Type))
 		}
 	}
 
@@ -523,7 +530,7 @@ func (qm *Manager) DistributeCallToAgent(ctx context.Context, in *cc.CallJoinToA
 	ringtone := ""
 	if in.WaitingMusic != nil {
 		if in.WaitingMusic.Id != 0 && in.WaitingMusic.Type != "" {
-			ringtone = fmt.Sprintf("wbt_queue_playback::%s", model.RingtoneUri(in.DomainId, int(in.WaitingMusic.Id), in.WaitingMusic.Type))
+			ringtone = fmt.Sprintf("wbt_queue_playback::%s", qm.callManager.MediaUri(in.DomainId, int(in.WaitingMusic.Id), in.WaitingMusic.Type))
 		}
 	}
 
@@ -955,15 +962,17 @@ func (qm *Manager) DistributeIMToQueue(_ context.Context, in *cc.IMJoinToQueueRe
 	}
 
 	// var member *model.MemberAttempt
-	var bucketId *int32
-	var stickyAgentId *int
+	var (
+		bucketID      *int32
+		stickyAgentID *int
+	)
 
 	if in.BucketId != 0 {
-		bucketId = &in.BucketId
+		bucketID = &in.BucketId
 	}
 
-	if in.StickyAgentId != 0 {
-		stickyAgentId = model.NewInt(int(in.StickyAgentId))
+	if in.GetStickyAgentId() != 0 {
+		stickyAgentID = model.NewInt(int(in.GetStickyAgentId()))
 	}
 
 	infoThread := in.GetThread()
@@ -971,9 +980,10 @@ func (qm *Manager) DistributeIMToQueue(_ context.Context, in *cc.IMJoinToQueueRe
 	dest := IMThreadCommunication{
 		Destination: infoThread.GetFrom().GetSub(),
 		Thread: IMThreadInfo{
-			ID:          in.GetThreadId(),
-			Subject:     infoThread.GetSubject(),
-			LastMessage: infoThread.GetLastMessage(),
+			ID:             in.GetThreadId(),
+			Subject:        infoThread.GetSubject(),
+			LastMessage:    infoThread.GetLastMessage(),
+			ConversationID: in.GetConversationId(),
 		},
 
 		ApiSub:    infoThread.GetTo().GetSub(),
@@ -996,7 +1006,7 @@ func (qm *Manager) DistributeIMToQueue(_ context.Context, in *cc.IMJoinToQueueRe
 
 	// FIXME add domain
 	attempt, err := qm.distributeIMDestination(int64(in.GetQueue().GetId()), in.GetThreadId(), dest,
-		in.GetVariables(), bucketId, int(in.GetPriority()), stickyAgentId)
+		in.GetVariables(), bucketID, int(in.GetPriority()), stickyAgentID)
 
 	return attempt, false, err
 }
@@ -1007,7 +1017,7 @@ func (qm *Manager) distributeIMDestination(queueId int64, threadId string, dest 
 		qm.app.GetInstanceId(),
 		queueId,
 		threadId,
-		dest.Json(),
+		dest.JSON(),
 		vars,
 		bucketId,
 		priority,
@@ -1110,7 +1120,7 @@ func (qm *Manager) distributeIMTransfer(att *Attempt, dest IMThreadCommunication
 
 	if agentId != 0 {
 		res, err := qm.store.Member().DistributeIMToAgent(qm.app.GetInstanceId(), int64(att.QueueId()), int(agentId),
-			threadId, dest.Json(), att.member.Variables, att.member.BucketId)
+			threadId, dest.JSON(), att.member.Variables, att.member.BucketId)
 		if err != nil {
 			return nil, err
 		}
@@ -1134,7 +1144,8 @@ func (qm *Manager) distributeIMTransfer(att *Attempt, dest IMThreadCommunication
 func (qm *Manager) completeIMTransfer(fromId int64, to *Attempt, toAgent agent_manager.AgentObject) {
 	from, ok := qm.GetAttempt(fromId)
 	if !ok {
-		to.Log(fmt.Sprintf("transfer source attempt %d not found", fromId))
+		to.log.Warn("transfer source attempt not found", wlog.Int64("from_attempt_id", fromId))
+
 		return
 	}
 
@@ -1859,6 +1870,46 @@ func (qm *Manager) FlipAttemptResource(attempt *Attempt, skipp []int) (*model.At
 	attempt.communication.Display = model.NewString(attempt.resource.GetDisplay())
 
 	return res, nil
+}
+
+// FlipAttemptCommunication moves the attempt to the next communication of the
+// member that can be dialed now (sequential communications mode). called tells
+// whether the current communication was dialed, so its call is accounted.
+// CommunicationIdx of the result is nil when nothing is left to dial.
+func (qm *Manager) FlipAttemptCommunication(attempt *Attempt, tried []int, called bool) (*model.AttemptFlipCommunication, *model.AppError) {
+	res, err := qm.store.Member().FlipCommunication(attempt.Id(), tried, called, attempt.maxAttempts, attempt.perNumbers)
+	if err != nil {
+		return nil, err
+	}
+
+	if res.CommunicationIdx == nil {
+		return res, nil
+	}
+
+	attempt.FlipCommunication(res)
+	attempt.resource = qm.GetAttemptResource(attempt)
+	if attempt.resource == nil {
+		return nil, model.NewAppError("Queue", "queue.manager.flip_communication.resource", nil,
+			fmt.Sprintf("attempt %d: resource %v not found", attempt.Id(), res.ResourceId), http.StatusInternalServerError)
+	}
+
+	return res, nil
+}
+
+// SetAttemptNoResources finishes an attempt that dialed nothing because no
+// communication had a free resource; the attempt is not counted.
+func (qm *Manager) SetAttemptNoResources(attempt *Attempt, sleep uint64) {
+	res, err := qm.store.Member().SetAttemptNoResources(attempt.Id(), sleep)
+	if err != nil {
+		attempt.log.Error(err.Error(),
+			wlog.Err(err),
+		)
+		return
+	}
+
+	if res.Result != nil {
+		attempt.SetResult(*res.Result)
+	}
 }
 
 func (qm *Manager) AgentTeamHook(event string, agent agent_manager.AgentObject, teamUpdatedAt int64) {
