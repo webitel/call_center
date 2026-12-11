@@ -120,11 +120,42 @@ func (cm *Client) handleEvent(sess *Session, msg model.IMMessage) {
 			sess.SetBotActive(false)
 
 			return
+		case model.IMSystemTypeIdentityLinked:
+			// The guest logged in: the same thread continues with the authenticated contact.
+			// Never cancel the session here; only re-point the client identity.
+			m := msg.System.Metadata
+			if sess.relinkClient(m.SourceMemberID, m.SourceSub, m.TargetMemberID, m.TargetSub) {
+				cm.log.Debug("im session client relinked",
+					wlog.String("thread_id", msg.ThreadID),
+					wlog.Int("tag_id", sess.tagID),
+					wlog.String("source_member_id", m.SourceMemberID),
+					wlog.String("target_member_id", m.TargetMemberID),
+					wlog.String("target_sub", m.TargetSub),
+				)
+			}
+
+			return
+		case model.IMSystemTypeThreadMerged:
+			// The thread is absorbed by a contact merge and closed: the client left it
+			// for the survivor thread, so the session in this thread ends.
+			if msg.System.Metadata.AbsorbedThreadID != msg.ThreadID {
+				return
+			}
+
+			cm.log.Debug("closing session: thread absorbed by contact merge",
+				wlog.String("thread_id", msg.ThreadID),
+				wlog.Int("tag_id", sess.tagID),
+				wlog.String("survivor_thread_id", msg.System.Metadata.SurvivorThreadID),
+			)
+			sess.cancel()
+
+			return
 		}
 	}
 
-	if msg.System != nil && (msg.System.Type == "member_removed" || msg.System.Type == "transfer") {
-		affectsClient := msg.System.AffectsMember(sess.clientMemberId)
+	if msg.System != nil && (msg.System.Type == model.IMSystemTypeMemberRemoved || msg.System.Type == model.IMSystemTypeTransfer) {
+		clientMemberID := sess.ClientMemberID()
+		affectsClient := msg.System.AffectsMember(clientMemberID)
 		affectsAgent := msg.System.AffectsMember(sess.agentMemberId)
 
 		// DIAG: повний контекст рішення cancel — який саме tagID повернув GetSession,
@@ -136,7 +167,7 @@ func (cm *Client) handleEvent(sess *Session, msg model.IMMessage) {
 			wlog.String("removed_member_id", msg.System.Metadata.RemovedMemberId),
 			wlog.String("transferred_member_id", msg.System.Metadata.TransferredMemberId),
 			wlog.Int("picked_tag_id", sess.tagID),
-			wlog.String("sess_client_member_id", sess.clientMemberId),
+			wlog.String("sess_client_member_id", clientMemberID),
 			wlog.String("sess_agent_member_id", sess.agentMemberId),
 			wlog.Any("affects_client", affectsClient),
 			wlog.Any("affects_agent", affectsAgent),
