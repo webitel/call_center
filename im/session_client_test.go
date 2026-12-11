@@ -15,12 +15,14 @@ import (
 
 type fakeThreads struct {
 	thread.ThreadManagementClient
+
 	thr *thread.Thread
 	req *thread.GetThreadRequest
 }
 
 func (f *fakeThreads) Get(_ context.Context, in *thread.GetThreadRequest, _ ...grpc.CallOption) (*thread.Thread, error) {
 	f.req = in
+
 	return f.thr, nil
 }
 
@@ -37,9 +39,9 @@ func identityLinked(threadID string) model.IMMessage {
 		System: &model.IMSystem{
 			Type: model.IMSystemTypeIdentityLinked,
 			Metadata: model.IMSystemMetadata{
-				SourceMemberId: "guest-member",
+				SourceMemberID: "guest-member",
 				SourceSub:      "guest-sub",
-				TargetMemberId: "jwt-member",
+				TargetMemberID: "jwt-member",
 				TargetSub:      "jwt-sub",
 				TargetIss:      "https://idp",
 				TargetName:     "John",
@@ -54,15 +56,17 @@ func TestIdentityLinkedRelinksClientWithoutCancel(t *testing.T) {
 
 	cm.handleEvent(sess, identityLinked("t1"))
 
-	if got := sess.ClientMemberId(); got != "jwt-member" {
+	if got := sess.ClientMemberID(); got != "jwt-member" {
 		t.Fatalf("client member id = %q", got)
 	}
+
 	if got := sess.ClientSub(); got != "jwt-sub" {
 		t.Fatalf("client sub = %q", got)
 	}
+
 	select {
 	case <-sess.Done():
-		t.Fatal("session cancelled on identity_linked")
+		t.Fatal("session canceled on identity_linked")
 	default:
 	}
 }
@@ -73,12 +77,13 @@ func TestIdentityLinkedOtherSourceIgnored(t *testing.T) {
 
 	cm.handleEvent(sess, identityLinked("t1"))
 
-	if sess.ClientMemberId() != "other-member" || sess.ClientSub() != "other-sub" {
-		t.Fatalf("unrelated session changed: %q %q", sess.ClientMemberId(), sess.ClientSub())
+	if sess.ClientMemberID() != "other-member" || sess.ClientSub() != "other-sub" {
+		t.Fatalf("unrelated session changed: %q %q", sess.ClientMemberID(), sess.ClientSub())
 	}
+
 	select {
 	case <-sess.Done():
-		t.Fatal("session cancelled")
+		t.Fatal("session canceled")
 	default:
 	}
 }
@@ -112,9 +117,10 @@ func TestMemberRemovedNewClientCancels(t *testing.T) {
 		Type:     model.IMSystemTypeMemberRemoved,
 		Metadata: model.IMSystemMetadata{RemovedMemberId: "guest-member"},
 	}})
+
 	select {
 	case <-sess.Done():
-		t.Fatal("session cancelled by removal of the replaced guest")
+		t.Fatal("session canceled by removal of the replaced guest")
 	default:
 	}
 
@@ -122,10 +128,11 @@ func TestMemberRemovedNewClientCancels(t *testing.T) {
 		Type:     model.IMSystemTypeMemberRemoved,
 		Metadata: model.IMSystemMetadata{RemovedMemberId: "jwt-member"},
 	}})
+
 	select {
 	case <-sess.Done():
 	default:
-		t.Fatal("session not cancelled when the linked client left")
+		t.Fatal("session not canceled when the linked client left")
 	}
 }
 
@@ -135,23 +142,25 @@ func TestThreadMergedCancelsAbsorbedSession(t *testing.T) {
 	survivor := cm.NewSession(context.Background(), 1, "survivor", "bot-sub", "guest-sub", "guest-member", 10)
 	cm.handleEvent(survivor, model.IMMessage{ThreadID: "survivor", System: &model.IMSystem{
 		Type:     model.IMSystemTypeThreadMerged,
-		Metadata: model.IMSystemMetadata{AbsorbedThreadId: "absorbed", SurvivorThreadId: "survivor"},
+		Metadata: model.IMSystemMetadata{AbsorbedThreadID: "absorbed", SurvivorThreadID: "survivor"},
 	}})
+
 	select {
 	case <-survivor.Done():
-		t.Fatal("survivor session cancelled by thread_merged of another thread")
+		t.Fatal("survivor session canceled by thread_merged of another thread")
 	default:
 	}
 
 	absorbed := cm.NewSession(context.Background(), 1, "absorbed", "bot-sub", "jwt-sub", "jwt-member", 11)
 	cm.handleEvent(absorbed, model.IMMessage{ThreadID: "absorbed", System: &model.IMSystem{
 		Type:     model.IMSystemTypeThreadMerged,
-		Metadata: model.IMSystemMetadata{AbsorbedThreadId: "absorbed", SurvivorThreadId: "survivor"},
+		Metadata: model.IMSystemMetadata{AbsorbedThreadID: "absorbed", SurvivorThreadID: "survivor"},
 	}})
+
 	select {
 	case <-absorbed.Done():
 	default:
-		t.Fatal("absorbed thread session not cancelled on thread_merged")
+		t.Fatal("absorbed thread session not canceled on thread_merged")
 	}
 }
 
@@ -176,9 +185,11 @@ func TestReconcileClientPicksCurrentOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !changed || sess.ClientMemberId() != "jwt-member" || sess.ClientSub() != "jwt-sub" {
-		t.Fatalf("changed=%v member=%q sub=%q", changed, sess.ClientMemberId(), sess.ClientSub())
+
+	if !changed || sess.ClientMemberID() != "jwt-member" || sess.ClientSub() != "jwt-sub" {
+		t.Fatalf("changed=%v member=%q sub=%q", changed, sess.ClientMemberID(), sess.ClientSub())
 	}
+
 	if api.req.GetId() != "t1" {
 		t.Fatalf("thread id = %q", api.req.GetId())
 	}
@@ -196,8 +207,9 @@ func TestReconcileClientKeepsStoredClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changed || sess.ClientMemberId() != "guest-member" || sess.ClientSub() != "guest-sub" {
-		t.Fatalf("changed=%v member=%q sub=%q", changed, sess.ClientMemberId(), sess.ClientSub())
+
+	if changed || sess.ClientMemberID() != "guest-member" || sess.ClientSub() != "guest-sub" {
+		t.Fatalf("changed=%v member=%q sub=%q", changed, sess.ClientMemberID(), sess.ClientSub())
 	}
 }
 
@@ -208,7 +220,7 @@ func TestReconcileClientNoCandidate(t *testing.T) {
 	cm := newTestClient(api)
 	sess := cm.NewSession(context.Background(), 1, "t1", "bot-sub", "guest-sub", "guest-member", 10)
 
-	if changed, _ := sess.ReconcileClient(context.Background()); changed || sess.ClientMemberId() != "guest-member" {
-		t.Fatalf("changed=%v member=%q", changed, sess.ClientMemberId())
+	if changed, _ := sess.ReconcileClient(context.Background()); changed || sess.ClientMemberID() != "guest-member" {
+		t.Fatalf("changed=%v member=%q", changed, sess.ClientMemberID())
 	}
 }

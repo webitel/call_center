@@ -505,11 +505,12 @@ func (queue *InboundIMQueue) reconcileClient(attempt *Attempt, sess *im.Session)
 		attempt.log.Warn("failed to reconcile im client with thread members",
 			wlog.Err(err),
 		)
+
 		return
 	}
 
 	if changed {
-		attempt.Log(fmt.Sprintf("im client relinked to member %s (sub %s)", sess.ClientMemberId(), sess.ClientSub()))
+		attempt.Log(fmt.Sprintf("im client relinked to member %s (sub %s)", sess.ClientMemberID(), sess.ClientSub()))
 	}
 }
 

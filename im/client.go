@@ -124,12 +124,12 @@ func (cm *Client) handleEvent(sess *Session, msg model.IMMessage) {
 			// The guest logged in: the same thread continues with the authenticated contact.
 			// Never cancel the session here; only re-point the client identity.
 			m := msg.System.Metadata
-			if sess.relinkClient(m.SourceMemberId, m.SourceSub, m.TargetMemberId, m.TargetSub) {
+			if sess.relinkClient(m.SourceMemberID, m.SourceSub, m.TargetMemberID, m.TargetSub) {
 				cm.log.Debug("im session client relinked",
 					wlog.String("thread_id", msg.ThreadID),
 					wlog.Int("tag_id", sess.tagID),
-					wlog.String("source_member_id", m.SourceMemberId),
-					wlog.String("target_member_id", m.TargetMemberId),
+					wlog.String("source_member_id", m.SourceMemberID),
+					wlog.String("target_member_id", m.TargetMemberID),
 					wlog.String("target_sub", m.TargetSub),
 				)
 			}
@@ -138,14 +138,14 @@ func (cm *Client) handleEvent(sess *Session, msg model.IMMessage) {
 		case model.IMSystemTypeThreadMerged:
 			// The thread is absorbed by a contact merge and closed: the client left it
 			// for the survivor thread, so the session in this thread ends.
-			if msg.System.Metadata.AbsorbedThreadId != msg.ThreadID {
+			if msg.System.Metadata.AbsorbedThreadID != msg.ThreadID {
 				return
 			}
 
 			cm.log.Debug("closing session: thread absorbed by contact merge",
 				wlog.String("thread_id", msg.ThreadID),
 				wlog.Int("tag_id", sess.tagID),
-				wlog.String("survivor_thread_id", msg.System.Metadata.SurvivorThreadId),
+				wlog.String("survivor_thread_id", msg.System.Metadata.SurvivorThreadID),
 			)
 			sess.cancel()
 
@@ -154,8 +154,8 @@ func (cm *Client) handleEvent(sess *Session, msg model.IMMessage) {
 	}
 
 	if msg.System != nil && (msg.System.Type == model.IMSystemTypeMemberRemoved || msg.System.Type == model.IMSystemTypeTransfer) {
-		clientMemberId := sess.ClientMemberId()
-		affectsClient := msg.System.AffectsMember(clientMemberId)
+		clientMemberID := sess.ClientMemberID()
+		affectsClient := msg.System.AffectsMember(clientMemberID)
 		affectsAgent := msg.System.AffectsMember(sess.agentMemberId)
 
 		// DIAG: повний контекст рішення cancel — який саме tagID повернув GetSession,
@@ -167,7 +167,7 @@ func (cm *Client) handleEvent(sess *Session, msg model.IMMessage) {
 			wlog.String("removed_member_id", msg.System.Metadata.RemovedMemberId),
 			wlog.String("transferred_member_id", msg.System.Metadata.TransferredMemberId),
 			wlog.Int("picked_tag_id", sess.tagID),
-			wlog.String("sess_client_member_id", clientMemberId),
+			wlog.String("sess_client_member_id", clientMemberID),
 			wlog.String("sess_agent_member_id", sess.agentMemberId),
 			wlog.Any("affects_client", affectsClient),
 			wlog.Any("affects_agent", affectsAgent),

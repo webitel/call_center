@@ -8,8 +8,8 @@ import (
 	thread "github.com/webitel/call_center/gen/im/api/gateway/v1"
 )
 
-// ClientMemberId returns the thread member id of the client (customer) side of the session.
-func (s *Session) ClientMemberId() string {
+// ClientMemberID returns the thread member id of the client (customer) side of the session.
+func (s *Session) ClientMemberID() string {
 	s.RLock()
 	defer s.RUnlock()
 
@@ -25,9 +25,9 @@ func (s *Session) ClientSub() string {
 }
 
 // setClient re-points the client side of the session to another thread member.
-func (s *Session) setClient(memberId, sub string) {
+func (s *Session) setClient(memberID, sub string) {
 	s.Lock()
-	s.clientMemberId = memberId
+	s.clientMemberId = memberID
 	s.subMember = sub
 	s.Unlock()
 }
@@ -36,21 +36,21 @@ func (s *Session) setClient(memberId, sub string) {
 // contact (target) after an identity_linked system message. It reports whether the session
 // was changed. The source is matched by member id; when the session has no member id
 // (legacy destination without one) it falls back to the client sub.
-func (s *Session) relinkClient(sourceMemberId, sourceSub, targetMemberId, targetSub string) bool {
-	if targetMemberId == "" || targetSub == "" {
+func (s *Session) relinkClient(sourceMemberID, sourceSub, targetMemberID, targetSub string) bool {
+	if targetMemberID == "" || targetSub == "" {
 		return false
 	}
 
 	s.Lock()
 	defer s.Unlock()
 
-	matched := (s.clientMemberId != "" && s.clientMemberId == sourceMemberId) ||
+	matched := (s.clientMemberId != "" && s.clientMemberId == sourceMemberID) ||
 		(s.clientMemberId == "" && sourceSub != "" && s.subMember == sourceSub)
 	if !matched {
 		return false
 	}
 
-	s.clientMemberId = targetMemberId
+	s.clientMemberId = targetMemberID
 	s.subMember = targetSub
 
 	return true
@@ -71,22 +71,22 @@ func (s *Session) ReconcileClient(ctx context.Context) (bool, error) {
 	}
 
 	s.RLock()
-	curMemberId, curSub := s.clientMemberId, s.subMember
+	curMemberID, curSub := s.clientMemberId, s.subMember
 	s.RUnlock()
 
-	memberId, sub, ok := currentClient(thr.GetMembers(), curMemberId, curSub)
-	if !ok || (memberId == curMemberId && sub == curSub) {
+	memberID, sub, ok := currentClient(thr.GetMembers(), curMemberID, curSub)
+	if !ok || (memberID == curMemberID && sub == curSub) {
 		return false, nil
 	}
 
-	s.setClient(memberId, sub)
+	s.setClient(memberID, sub)
 
 	return true, nil
 }
 
 // currentClient picks the active client (Owner, not a bot, not an internal webitel user)
 // among the thread members. The stored client wins while it is still a member.
-func currentClient(members []*thread.ThreadMember, memberId, sub string) (string, string, bool) {
+func currentClient(members []*thread.ThreadMember, memberID, sub string) (string, string, bool) {
 	var found *thread.ThreadMember
 
 	for _, m := range members {
@@ -96,7 +96,7 @@ func currentClient(members []*thread.ThreadMember, memberId, sub string) (string
 			continue
 		}
 
-		if (memberId != "" && m.GetId() == memberId) || (memberId == "" && sub != "" && c.GetSub() == sub) {
+		if (memberID != "" && m.GetId() == memberID) || (memberID == "" && sub != "" && c.GetSub() == sub) {
 			return m.GetId(), c.GetSub(), true
 		}
 

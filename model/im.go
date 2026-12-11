@@ -33,16 +33,16 @@ type IMSystemMetadata struct {
 	TransferredMemberContactId string `json:"transferred_member_contact_id" db:"transferred_member_contact_id"`
 
 	// identity_linked: the guest member (source) is handed over to the authenticated contact (target).
-	SourceMemberId string `json:"source_member_id" db:"source_member_id"`
+	SourceMemberID string `json:"source_member_id" db:"source_member_id"`
 	SourceSub      string `json:"source_sub" db:"source_sub"`
-	TargetMemberId string `json:"target_member_id" db:"target_member_id"`
+	TargetMemberID string `json:"target_member_id" db:"target_member_id"`
 	TargetSub      string `json:"target_sub" db:"target_sub"`
 	TargetIss      string `json:"target_iss" db:"target_iss"`
 	TargetName     string `json:"target_name" db:"target_name"`
 
 	// thread_merged: the thread is absorbed into the survivor and closed.
-	AbsorbedThreadId string `json:"absorbed_thread_id" db:"absorbed_thread_id"`
-	SurvivorThreadId string `json:"survivor_thread_id" db:"survivor_thread_id"`
+	AbsorbedThreadID string `json:"absorbed_thread_id" db:"absorbed_thread_id"`
+	SurvivorThreadID string `json:"survivor_thread_id" db:"survivor_thread_id"`
 }
 
 const (
