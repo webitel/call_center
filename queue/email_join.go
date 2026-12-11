@@ -22,7 +22,7 @@ func (qm *Manager) DistributeEmailToQueue(ctx context.Context, in model.EmailJoi
 		return nil, err
 	}
 
-	res, err := qm.store.Member().DistributeEmailToQueue(ctx, in)
+	res, err := qm.store.Member().DistributeEmailToQueue(ctx, in, qm.app.EmailSettings().EmailCommandLockTimeout)
 	if err != nil {
 		return nil, err
 	}

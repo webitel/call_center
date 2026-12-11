@@ -13,10 +13,11 @@ To enable it:
    An existing database applies, after the release migrations including `WTEL-10766.sql`,
    in order, from `store/sqlstore/migration/26.dev/`:
    `email_queue_join.sql`, `email_distribution.sql`, `email_last_bridged_indexes.sql`,
-   `email_attempt_lifecycle.sql`.
+   `email_attempt_lifecycle.sql`, `email_status_sync.sql`, `email_service_inbox.sql`,
+   `email_route.sql`.
    `email_last_bridged_indexes.sql` uses `CREATE INDEX CONCURRENTLY`, so run it outside a transaction.
-3. Deploy engine and `call_center`, then `flow_manager`, and set `EMAIL_DISTRIBUTION=true` and
-   `EMAIL_LIFECYCLE=true` on every node.
+3. Deploy email-service, engine and every `call_center` node, then `flow_manager`. Set
+   `EMAIL_DISTRIBUTION=true` and `EMAIL_LIFECYCLE=true`, and `EMAIL_ATTEMPT_PUBLISHER=true` last.
 
 | Flag | Environment | Default | Meaning |
 |---|---|---|---|
@@ -28,7 +29,13 @@ To enable it:
 | `email_lifecycle_lock_timeout` | `EMAIL_LIFECYCLE_LOCK_TIMEOUT` | `1s` | `lock_timeout` of a watcher cycle |
 | `email_lifecycle_statement_timeout` | `EMAIL_LIFECYCLE_STATEMENT_TIMEOUT` | `10s` | `statement_timeout` of a watcher cycle |
 | `email_command_lock_timeout` | `EMAIL_COMMAND_LOCK_TIMEOUT` | `1s` | `lock_timeout` of an Email command, wake-up or join |
+| `email_attempt_publisher` | `EMAIL_ATTEMPT_PUBLISHER` | `false` | Publish `cc_email_attempt_outbox` to email-service |
+| `email_attempt_publisher_interval` | `EMAIL_ATTEMPT_PUBLISHER_INTERVAL` | `1s` | Pause between publisher cycles |
+| `email_attempt_publisher_batch` | `EMAIL_ATTEMPT_PUBLISHER_BATCH` | `100` | Rows claimed in one cycle |
+| `email_attempt_publisher_lease` | `EMAIL_ATTEMPT_PUBLISHER_LEASE` | `30s` | Lease of claimed rows |
+| `email_attempt_publisher_confirm_timeout` | `EMAIL_ATTEMPT_PUBLISHER_CONFIRM_TIMEOUT` | `5s` | Bounds connecting, each network write and the broker confirm of one row |
+| `email_attempt_outbox_retention` | `EMAIL_ATTEMPT_OUTBOX_RETENTION` | `168h` | Age of published rows without `command_id` to delete |
 
 Startup fails when Email distribution is on and the queue batch is not positive, a lifecycle
-batch is not positive, a lifecycle duration is below 1 ms or its lock timeout is not below its
-statement timeout.
+batch is not positive, a lifecycle or publisher duration is below 1 ms, its lock timeout is not
+below its statement timeout or the publisher lease is not longer than its confirm timeout.

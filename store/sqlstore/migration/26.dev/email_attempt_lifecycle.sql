@@ -7,7 +7,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_attribute
         WHERE attrelid = to_regclass('call_center.cc_email_attempt_outbox')
           AND attname = 'agent_user_id' AND NOT attisdropped) THEN
-        RAISE EXCEPTION 'email lifecycle: EM-24 requires the adapted status-sync upgrade';
+        RAISE EXCEPTION 'email lifecycle: EM-24 schema detected; do not reapply lifecycle after status sync';
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM pg_extension e
