@@ -962,15 +962,17 @@ func (qm *Manager) DistributeIMToQueue(_ context.Context, in *cc.IMJoinToQueueRe
 	}
 
 	// var member *model.MemberAttempt
-	var bucketId *int32
-	var stickyAgentId *int
+	var (
+		bucketID      *int32
+		stickyAgentID *int
+	)
 
 	if in.BucketId != 0 {
-		bucketId = &in.BucketId
+		bucketID = &in.BucketId
 	}
 
-	if in.StickyAgentId != 0 {
-		stickyAgentId = model.NewInt(int(in.StickyAgentId))
+	if in.GetStickyAgentId() != 0 {
+		stickyAgentID = model.NewInt(int(in.GetStickyAgentId()))
 	}
 
 	infoThread := in.GetThread()
@@ -978,9 +980,10 @@ func (qm *Manager) DistributeIMToQueue(_ context.Context, in *cc.IMJoinToQueueRe
 	dest := IMThreadCommunication{
 		Destination: infoThread.GetFrom().GetSub(),
 		Thread: IMThreadInfo{
-			ID:          in.GetThreadId(),
-			Subject:     infoThread.GetSubject(),
-			LastMessage: infoThread.GetLastMessage(),
+			ID:             in.GetThreadId(),
+			Subject:        infoThread.GetSubject(),
+			LastMessage:    infoThread.GetLastMessage(),
+			ConversationID: in.GetConversationId(),
 		},
 
 		ApiSub:    infoThread.GetTo().GetSub(),
@@ -1003,7 +1006,7 @@ func (qm *Manager) DistributeIMToQueue(_ context.Context, in *cc.IMJoinToQueueRe
 
 	// FIXME add domain
 	attempt, err := qm.distributeIMDestination(int64(in.GetQueue().GetId()), in.GetThreadId(), dest,
-		in.GetVariables(), bucketId, int(in.GetPriority()), stickyAgentId)
+		in.GetVariables(), bucketID, int(in.GetPriority()), stickyAgentID)
 
 	return attempt, false, err
 }
@@ -1014,7 +1017,7 @@ func (qm *Manager) distributeIMDestination(queueId int64, threadId string, dest 
 		qm.app.GetInstanceId(),
 		queueId,
 		threadId,
-		dest.Json(),
+		dest.JSON(),
 		vars,
 		bucketId,
 		priority,
@@ -1117,7 +1120,7 @@ func (qm *Manager) distributeIMTransfer(att *Attempt, dest IMThreadCommunication
 
 	if agentId != 0 {
 		res, err := qm.store.Member().DistributeIMToAgent(qm.app.GetInstanceId(), int64(att.QueueId()), int(agentId),
-			threadId, dest.Json(), att.member.Variables, att.member.BucketId)
+			threadId, dest.JSON(), att.member.Variables, att.member.BucketId)
 		if err != nil {
 			return nil, err
 		}
@@ -1141,7 +1144,8 @@ func (qm *Manager) distributeIMTransfer(att *Attempt, dest IMThreadCommunication
 func (qm *Manager) completeIMTransfer(fromId int64, to *Attempt, toAgent agent_manager.AgentObject) {
 	from, ok := qm.GetAttempt(fromId)
 	if !ok {
-		to.Log(fmt.Sprintf("transfer source attempt %d not found", fromId))
+		to.log.Warn("transfer source attempt not found", wlog.Int64("from_attempt_id", fromId))
+
 		return
 	}
 

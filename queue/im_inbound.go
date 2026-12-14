@@ -67,11 +67,12 @@ func (m *IMMemberInfo) IsInternalUser() bool {
 }
 
 type IMThreadInfo struct {
-	ID          string         `json:"id"`
-	Subject     string         `json:"subject"`
-	Members     []IMMemberInfo `json:"members"`
-	LastMessage string         `json:"last_msg"`
-	Channel     *IMChannel     `json:"channel,omitempty"`
+	ID             string         `json:"id"`
+	ConversationID string         `json:"conversation_id,omitempty"`
+	Subject        string         `json:"subject"`
+	Members        []IMMemberInfo `json:"members"`
+	LastMessage    string         `json:"last_msg"`
+	Channel        *IMChannel     `json:"channel,omitempty"`
 }
 
 func (i *IMThreadInfo) UseSourceChannelIfExists() {
@@ -117,7 +118,7 @@ type IMThreadCommunication struct {
 	TransferAgentId   int    `json:"transfer_agent_id,omitempty"`
 }
 
-func (t *IMThreadCommunication) Json() []byte {
+func (t *IMThreadCommunication) JSON() []byte {
 	data, _ := json.Marshal(t)
 	return data
 }
@@ -125,13 +126,16 @@ func (t *IMThreadCommunication) Json() []byte {
 // InboundIMQueue represents a queue for inbound instant messaging attempts
 type InboundIMQueue struct {
 	BaseQueue
+
 	settings InboundIMQueueSettings
 }
 
 // InboundIMQueueFromBytes deserializes InboundIMQueueSettings from JSON bytes
 func InboundIMQueueFromBytes(data []byte) InboundIMQueueSettings {
 	var settings InboundIMQueueSettings
+
 	json.Unmarshal(data, &settings)
+
 	return settings
 }
 
