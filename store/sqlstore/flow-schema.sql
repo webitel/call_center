@@ -935,7 +935,9 @@ CREATE UNLOGGED TABLE flow.session (
     app_id text,
     seq integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    conversation_id uuid,
+    member_id uuid
 );
 
 
