@@ -43,6 +43,8 @@ const (
 	CallVariableDomainName = "domain_name"
 	CallVariableGrantee    = "wbt_grantee_id"
 	CallVarTransferAfter   = "transfer_after_bridge"
+	// CallVarAmdAiIgnoreEarlyMedia queue variable: overrides ignore_early_media when AI AMD is enabled (default "false")
+	CallVarAmdAiIgnoreEarlyMedia = "wbt_ai_early_media"
 )
 
 const (
