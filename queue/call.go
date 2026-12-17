@@ -2,6 +2,7 @@ package queue
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/webitel/call_center/agent_manager"
@@ -81,7 +82,11 @@ func (queue *CallingQueue) SetAmdCall(callRequest *model.CallRequest, amd *model
 	}
 
 	if amd.Ai {
-		callRequest.Variables["ignore_early_media"] = "false"
+		ignoreEarlyMedia := "false"
+		if v := strings.TrimSpace(queue.GetVariable(model.CallVarAmdAiIgnoreEarlyMedia)); v != "" {
+			ignoreEarlyMedia = v
+		}
+		callRequest.Variables[model.CALL_IGNORE_EARLY_MEDIA_VARIABLE] = ignoreEarlyMedia
 		callRequest.Variables["amd_on_positive"] = onHuman
 
 		callRequest.Applications = append(callRequest.Applications, &model.CallRequestApplication{
