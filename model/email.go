@@ -10,13 +10,17 @@ import (
 // EmailJoin asks to put an email-service Thread into an Inbound Email Queue;
 // EventId identifies the event in logs.
 type EmailJoin struct {
-	EventId  string
-	DomainId int64
-	ThreadId int64
-	QueueId  int32
+	EventId         string
+	DomainId        int64
+	ThreadId        int64
+	QueueId         int32
+	Priority        int32
+	StickyAgentId   int32
+	ExtraEmailCount bool
+	FromAddress     string
 }
 
-// IsValid checks the call before it reaches the store; the error id names the field.
+// IsValid checks the call before it reaches the store.
 func (j *EmailJoin) IsValid() *AppError {
 	switch {
 	case j.DomainId <= 0:
@@ -27,6 +31,10 @@ func (j *EmailJoin) IsValid() *AppError {
 		return emailJoinInvalid("queue_id", fmt.Sprintf("queue_id=%d", j.QueueId))
 	case !IsEmailEventId(j.EventId):
 		return emailJoinInvalid("email_event_id", "email_event_id="+j.EventId)
+	case j.Priority < 0:
+		return emailJoinInvalid("priority", fmt.Sprintf("priority=%d", j.Priority))
+	case j.StickyAgentId < 0:
+		return emailJoinInvalid("sticky_agent_id", fmt.Sprintf("sticky_agent_id=%d", j.StickyAgentId))
 	}
 
 	return nil
@@ -42,6 +50,9 @@ func emailJoinInvalid(field, details string) *AppError {
 func IsEmailEventId(s string) bool {
 	return len(s) == 36 && uuid.Parse(s) != nil
 }
+
+// EmailJoinInvalidArguments is the id of arguments the database rejects.
+const EmailJoinInvalidArguments = "store.sql_member.email_join.invalid"
 
 // EmailJoinAttempt is the attempt the Thread ended up in: the new one or the active one.
 type EmailJoinAttempt struct {

@@ -21,16 +21,19 @@ type EngineImp struct {
 	pollingInterval   time.Duration
 	watcher           *utils.Watcher
 	enableOmnichannel bool
+	emailQueueBatch   int
 	log               *wlog.Logger
 }
 
-func NewEngine(app App, id string, s store.Store, enableOmnichannel bool, pollingInterval time.Duration, log *wlog.Logger) Engine {
+// NewEngine distributes Email queues in the same cycle when emailQueueBatch > 0.
+func NewEngine(app App, id string, s store.Store, enableOmnichannel bool, emailQueueBatch int, pollingInterval time.Duration, log *wlog.Logger) Engine {
 	return &EngineImp{
 		app:               app,
 		nodeId:            id,
 		store:             s,
 		pollingInterval:   pollingInterval,
 		enableOmnichannel: enableOmnichannel,
+		emailQueueBatch:   emailQueueBatch,
 		log: log.With(
 			wlog.Namespace("context"),
 			wlog.String("name", "engine"),

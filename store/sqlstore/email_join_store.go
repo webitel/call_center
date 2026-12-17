@@ -23,12 +23,17 @@ func (s *SqlMemberStore) DistributeEmailToQueue(ctx context.Context, in model.Em
 	var res model.EmailJoinAttempt
 
 	err := s.GetMaster().WithContext(ctx).SelectOne(&res, `select x.join_attempt_id as attempt_id, x.join_queue_id as queue_id
-from call_center.cc_distribute_inbound_email_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4) x`,
+from call_center.cc_distribute_inbound_email_to_queue(:EventId::uuid, :DomainId::int8, :ThreadId::int8, :QueueId::int4,
+    :Priority::int4, :StickyAgentId::int4, :ExtraEmailCount::bool, :FromAddress::text) x`,
 		map[string]any{
-			"EventId":  in.EventId,
-			"DomainId": in.DomainId,
-			"ThreadId": in.ThreadId,
-			"QueueId":  in.QueueId,
+			"EventId":         in.EventId,
+			"DomainId":        in.DomainId,
+			"ThreadId":        in.ThreadId,
+			"QueueId":         in.QueueId,
+			"Priority":        in.Priority,
+			"StickyAgentId":   in.StickyAgentId,
+			"ExtraEmailCount": in.ExtraEmailCount,
+			"FromAddress":     in.FromAddress,
 		})
 	if err != nil {
 		id, code := emailJoinError(err)
@@ -56,7 +61,7 @@ func emailJoinError(err error) (string, int) {
 		case pqErr.Code == emailJoinQueuePrecondition:
 			return prefix + "queue_precondition", http.StatusPreconditionFailed
 		case pqErr.Code == "22P02":
-			return prefix + "invalid", http.StatusBadRequest
+			return model.EmailJoinInvalidArguments, http.StatusBadRequest
 		}
 	}
 
