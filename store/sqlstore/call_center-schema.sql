@@ -12619,6 +12619,13 @@ CREATE INDEX cc_member_appointments_queue_id_ready ON call_center.cc_member USIN
 
 
 --
+-- Name: cc_member_attempt_agent_id_index; Type: INDEX; Schema: call_center; Owner: -
+--
+
+CREATE INDEX cc_member_attempt_agent_id_index ON call_center.cc_member_attempt USING btree (agent_id) WHERE (agent_id IS NOT NULL);
+
+
+--
 -- Name: cc_member_attempt_email_active_uidx; Type: INDEX; Schema: call_center; Owner: -
 --
 
