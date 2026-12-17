@@ -75,15 +75,17 @@ where sequence = any(:Sequences) and locked_by = :Owner and published_at is null
 // EmailOutboxCleanup deletes up to limit published rows without a command older than before; command
 // rows keep the response of a repeated command.
 func (s *SqlMemberStore) EmailOutboxCleanup(ctx context.Context, before time.Time, limit int) (int64, *model.AppError) {
-	res, err := s.GetMaster().WithContext(ctx).Exec(`delete from call_center.cc_email_attempt_outbox
-where sequence in (
+	// The CTE runs once; an IN subquery may be rescanned and pass the limit.
+	res, err := s.GetMaster().WithContext(ctx).Exec(`with batch as (
     select o.sequence
     from call_center.cc_email_attempt_outbox o
     where o.published_at is not null and o.published_at < :Before and o.command_id is null
     order by o.published_at
     limit :Limit
     for update skip locked
-)`, map[string]any{"Before": before, "Limit": limit})
+)
+delete from call_center.cc_email_attempt_outbox
+where sequence in (select sequence from batch)`, map[string]any{"Before": before, "Limit": limit})
 	if err != nil {
 		return 0, model.NewAppError("SqlMemberStore.EmailOutboxCleanup", emailOutboxErrorId, nil, err.Error(), extractCodeFromErr(err))
 	}
@@ -95,15 +97,17 @@ where sequence in (
 // EmailOutboxCommandCleanup deletes up to limit published rows of commands older than before; their
 // repeat is not answered with the first response after that.
 func (s *SqlMemberStore) EmailOutboxCommandCleanup(ctx context.Context, before time.Time, limit int) (int64, *model.AppError) {
-	res, err := s.GetMaster().WithContext(ctx).Exec(`delete from call_center.cc_email_attempt_outbox
-where sequence in (
+	// The CTE runs once; an IN subquery may be rescanned and pass the limit.
+	res, err := s.GetMaster().WithContext(ctx).Exec(`with batch as (
     select o.sequence
     from call_center.cc_email_attempt_outbox o
     where o.published_at is not null and o.published_at < :Before and o.command_id is not null
     order by o.published_at
     limit :Limit
     for update skip locked
-)`, map[string]any{"Before": before, "Limit": limit})
+)
+delete from call_center.cc_email_attempt_outbox
+where sequence in (select sequence from batch)`, map[string]any{"Before": before, "Limit": limit})
 	if err != nil {
 		return 0, model.NewAppError("SqlMemberStore.EmailOutboxCommandCleanup", emailOutboxErrorId, nil, err.Error(), extractCodeFromErr(err))
 	}
