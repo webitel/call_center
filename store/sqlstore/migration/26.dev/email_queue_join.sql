@@ -6,6 +6,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS cc_member_attempt_email_active_uidx
     ON call_center.cc_member_attempt (domain_id, member_call_id)
     WHERE channel = 'email' AND leaving_at IS NULL;
 
+-- Waiting Email attempts stay in this table, so per-agent lookups need an index.
+CREATE INDEX IF NOT EXISTS cc_member_attempt_agent_id_index
+    ON call_center.cc_member_attempt (agent_id)
+    WHERE agent_id IS NOT NULL;
+
 -- Joins an email-service Thread to an Inbound Email Queue: creates a waiting attempt or
 -- returns the active one. _event_id is not stored; a repeat after the attempt ended joins again.
 -- Errors: EMQNF queue not found in the domain, EMQTP queue not Inbound Email,
