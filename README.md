@@ -12,13 +12,23 @@ To enable it:
 2. A clean installation gets the Email schema from `call_center-schema.sql`.
    An existing database applies, after the release migrations including `WTEL-10766.sql`,
    in order, from `store/sqlstore/migration/26.dev/`:
-   `email_queue_join.sql`, `email_distribution.sql`, `email_last_bridged_indexes.sql`.
+   `email_queue_join.sql`, `email_distribution.sql`, `email_last_bridged_indexes.sql`,
+   `email_attempt_lifecycle.sql`.
    `email_last_bridged_indexes.sql` uses `CREATE INDEX CONCURRENTLY`, so run it outside a transaction.
-3. Deploy `call_center`, then `flow_manager`, and set `EMAIL_DISTRIBUTION=true` on every node.
+3. Deploy engine and `call_center`, then `flow_manager`, and set `EMAIL_DISTRIBUTION=true` and
+   `EMAIL_LIFECYCLE=true` on every node.
 
 | Flag | Environment | Default | Meaning |
 |---|---|---|---|
 | `email_distribution` | `EMAIL_DISTRIBUTION` | `false` | Include Email queues in the distribution cycle |
 | `email_distribution_queue_batch` | `EMAIL_DISTRIBUTION_QUEUE_BATCH` | `50` | Assignments per queue in one cycle |
+| `email_lifecycle` | `EMAIL_LIFECYCLE` | `false` | Run the lifecycle watcher |
+| `email_lifecycle_interval` | `EMAIL_LIFECYCLE_INTERVAL` | `1s` | Pause between watcher cycles |
+| `email_lifecycle_batch` | `EMAIL_LIFECYCLE_BATCH` | `100` | Due attempts of each kind in one cycle |
+| `email_lifecycle_lock_timeout` | `EMAIL_LIFECYCLE_LOCK_TIMEOUT` | `1s` | `lock_timeout` of a watcher cycle |
+| `email_lifecycle_statement_timeout` | `EMAIL_LIFECYCLE_STATEMENT_TIMEOUT` | `10s` | `statement_timeout` of a watcher cycle |
+| `email_command_lock_timeout` | `EMAIL_COMMAND_LOCK_TIMEOUT` | `1s` | `lock_timeout` of an Email command, wake-up or join |
 
-Startup fails when Email distribution is on and the queue batch is not positive.
+Startup fails when Email distribution is on and the queue batch is not positive, a lifecycle
+batch is not positive, a lifecycle duration is below 1 ms or its lock timeout is not below its
+statement timeout.

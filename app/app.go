@@ -54,6 +54,7 @@ type App struct {
 	config         atomic.Value
 	cluster        cluster.Cluster
 	engine         engine.Engine
+	emailLifecycle *engine.EmailLifecycleWatcher
 	dialing        queue.Dialing
 	GrpcServer     *GrpcServer
 	agentManager   agent_manager.AgentManager
@@ -202,6 +203,21 @@ func New(options ...string) (outApp *App, outErr error) {
 		emailQueueBatch, app.Config().QueueSettings.PollingInterval, app.Log)
 	app.engine.Start()
 
+	// Releases offers and applies deadlines; off until Workspace can see the transitions.
+	if qs := app.Config().EmailSettings; qs.EmailLifecycle {
+		settings := engine.EmailLifecycleSettings{
+			Interval:         qs.EmailLifecycleInterval,
+			Batch:            qs.EmailLifecycleBatch,
+			LockTimeout:      qs.EmailLifecycleLockTimeout,
+			StatementTimeout: qs.EmailLifecycleStatementTimeout,
+		}
+		if err := settings.Validate(); err != nil {
+			return nil, err
+		}
+		app.emailLifecycle = engine.NewEmailLifecycleWatcher(app.Store.Member(), settings, app.Log)
+		app.emailLifecycle.Start()
+	}
+
 	app.agentManager = agent_manager.NewAgentManager(app.GetInstanceId(), app.Store, app.MQ, app.Log)
 	app.agentManager.SetHookAutoOfflineAgent(app.hookAutoOfflineAgent)
 	app.agentManager.Start()
@@ -256,6 +272,10 @@ func (app *App) QueueSettings() model.QueueSettings {
 	return app.Config().QueueSettings
 }
 
+func (app *App) EmailSettings() model.EmailSettings {
+	return app.Config().EmailSettings
+}
+
 func (app *App) Shutdown() {
 	app.Log.Info("stopping Server...")
 
@@ -272,6 +292,10 @@ func (app *App) Shutdown() {
 
 	if app.cluster != nil {
 		app.cluster.Stop()
+	}
+
+	if app.emailLifecycle != nil {
+		app.emailLifecycle.Stop()
 	}
 
 	if app.engine != nil {
