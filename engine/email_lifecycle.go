@@ -108,7 +108,8 @@ func (w *EmailLifecycleWatcher) Watch() bool {
 	}
 	if res.Released+res.ProcessingTimeouts+res.PostponedWoken+res.PostponedQueued+res.OfflineReturned > 0 {
 		w.log.Info("email lifecycle cycle", fields...)
-	} else {
+	} else if res.LockSkipped > 0 {
+		// An empty cycle is not logged unless rows were locked by others.
 		w.log.Debug("email lifecycle cycle", fields...)
 	}
 	return true
