@@ -14,9 +14,9 @@ To enable it:
    in order, from `store/sqlstore/migration/26.dev/`:
    `email_queue_join.sql`, `email_distribution.sql`, `email_last_bridged_indexes.sql`,
    `email_attempt_lifecycle.sql`, `email_status_sync.sql`, `email_service_inbox.sql`,
-   `email_route.sql`.
+   `email_route.sql`, `email_attempt_transfer.sql`.
    `email_last_bridged_indexes.sql` uses `CREATE INDEX CONCURRENTLY`, so run it outside a transaction.
-3. Deploy email-service, engine and every `call_center` node, then `flow_manager`. Set
+3. Deploy email-service, every `call_center` node and engine, then `flow_manager`. Set
    `EMAIL_DISTRIBUTION=true` and `EMAIL_LIFECYCLE=true`, and `EMAIL_ATTEMPT_PUBLISHER=true` last.
 
 | Flag | Environment | Default | Meaning |
@@ -35,7 +35,9 @@ To enable it:
 | `email_attempt_publisher_lease` | `EMAIL_ATTEMPT_PUBLISHER_LEASE` | `30s` | Lease of claimed rows |
 | `email_attempt_publisher_confirm_timeout` | `EMAIL_ATTEMPT_PUBLISHER_CONFIRM_TIMEOUT` | `5s` | Bounds connecting, each network write and the broker confirm of one row |
 | `email_attempt_outbox_retention` | `EMAIL_ATTEMPT_OUTBOX_RETENTION` | `168h` | Age of published rows without `command_id` to delete |
+| `email_attempt_outbox_command_retention` | `EMAIL_ATTEMPT_OUTBOX_COMMAND_RETENTION` | `720h` | Age of published rows of commands to delete; at least `24h` and `EMAIL_EVENTS_RETENTION` of flow_manager |
 
 Startup fails when Email distribution is on and the queue batch is not positive, a lifecycle
 batch is not positive, a lifecycle or publisher duration is below 1 ms, its lock timeout is not
-below its statement timeout or the publisher lease is not longer than its confirm timeout.
+below its statement timeout or the publisher lease is not longer than its confirm timeout,
+or the command retention is below 24 hours while the publisher is on.
