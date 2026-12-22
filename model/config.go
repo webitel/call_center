@@ -15,6 +15,7 @@ type ServiceSettings struct {
 type LogSettings struct {
 	Lvl     string `json:"lvl" flag:"log_lvl|debug|Log level" env:"LOG_LVL"`
 	Json    bool   `json:"json" flag:"log_json|false|Log format JSON" env:"LOG_JSON"`
+	Redact  *bool  `json:"redact" flag:"log_redact|true|Mask secrets in logs" env:"LOG_REDACT"` // nil if the value is not a bool
 	Otel    bool   `json:"otel" flag:"log_otel|false|Log OTEL" env:"LOG_OTEL"`
 	File    string `json:"file" flag:"log_file||Log file directory" env:"LOG_FILE"`
 	Console bool   `json:"console" flag:"log_console|false|Log console" env:"LOG_CONSOLE"`

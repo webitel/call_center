@@ -18,6 +18,7 @@ import (
 	"github.com/webitel/webitel-go-kit/infra/health/sdnotify"
 	otelhealth "github.com/webitel/webitel-go-kit/infra/otel/instrumentation/health"
 	otelsdk "github.com/webitel/webitel-go-kit/infra/otel/sdk"
+	"github.com/webitel/webitel-go-kit/pkg/logging/redact"
 	"github.com/webitel/webitel-go-kit/pkg/presign"
 	"github.com/webitel/wlog"
 
@@ -116,6 +117,8 @@ func New(options ...string) (outApp *App, outErr error) {
 			return nil, err
 		}
 	}
+
+	redact.SetPolicy(redact.Policy{Off: config.Log.Redact != nil && !*config.Log.Redact})
 	app.Log = wlog.NewLogger(logConfig)
 
 	wlog.RedirectStdLog(app.Log)
