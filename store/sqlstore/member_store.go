@@ -21,9 +21,11 @@ func NewSqlMemberStore(sqlStore SqlStore) store.MemberStore {
 
 func (s *SqlMemberStore) CreateTableIfNotExists() {}
 
-func (s *SqlMemberStore) ReserveMembersByNode(nodeId string, enableOmnichannel bool) (int64, *model.AppError) {
-	if i, err := s.GetMaster().SelectNullInt(`call call_center.cc_distribute(:DisableOmnichannel::bool)`, map[string]any{
+// ReserveMembersByNode runs one distribution cycle; emailQueueBatch > 0 includes Email queues.
+func (s *SqlMemberStore) ReserveMembersByNode(nodeId string, enableOmnichannel bool, emailQueueBatch int) (int64, *model.AppError) {
+	if i, err := s.GetMaster().SelectNullInt(`call call_center.cc_distribute(:DisableOmnichannel::bool, :EmailQueueBatch::int4)`, map[string]any{
 		"DisableOmnichannel": !enableOmnichannel,
+		"EmailQueueBatch":    emailQueueBatch,
 	}); err != nil {
 		return 0, model.NewAppError("SqlMemberStore.ReserveMembers", "store.sql_member.reserve_member_resources.app_error",
 			map[string]any{"Error": err.Error()},
