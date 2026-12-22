@@ -152,7 +152,7 @@ func (e AgentEventOnlineStatus) ToJSON() string {
 type AgentStatus struct {
 	Status        string  `json:"status" db:"status"`
 	StatusPayload *string `json:"status_payload,omitempty" db:"status_payload"`
-	StatusComment *string `json:"status_comment,omitempty" db:"status_comment"`
+	StatusComment *string `json:"status_comment,omitempty" db:"status_comment" redact:"pii"`
 	StatusPreset  *Lookup `json:"status_preset,omitempty" db:"status_preset"`
 }
 

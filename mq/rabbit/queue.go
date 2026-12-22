@@ -15,5 +15,5 @@ func NewQueueMQ(amqp mq.MQ) mq.QueueEvent {
 }
 
 func (a *AMQP) QueueUpdateListMembers(channel string, domainId int64, queueId int, userId int64, e mq.E) *model.AppError {
-	return a.SendJSON(fmt.Sprintf("events.channel.%s.%d.%d.%d", channel, domainId, queueId, userId), []byte(e.ToJSON()))
+	return a.sendEvent(fmt.Sprintf("events.channel.%s.%d.%d.%d", channel, domainId, queueId, userId), e)
 }
