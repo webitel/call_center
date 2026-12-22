@@ -38,14 +38,14 @@ type Communication struct {
 }
 
 type MemberCommunication struct {
-	Destination string          `json:"destination"`
+	Destination string          `json:"destination" redact:"pii"`
 	Type        Communication   `json:"type"`
 	Priority    int             `json:"priority,omitempty"`
-	Display     *string         `json:"display,omitempty"`
-	Description string          `json:"description,omitempty"`
+	Display     *string         `json:"display,omitempty" redact:"pii"`
+	Description string          `json:"description,omitempty" redact:"pii"`
 	Attempts    int             `json:"attempts,omitempty"`
-	Dtmf        *string         `json:"dtmf,omitempty"`
-	Thread      json.RawMessage `json:"thread,omitempty"`
+	Dtmf        *string         `json:"dtmf,omitempty" redact:"pii"`
+	Thread      json.RawMessage `json:"thread,omitempty" redact:"pii"`
 }
 
 type AttemptCallback struct {

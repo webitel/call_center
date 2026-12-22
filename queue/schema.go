@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"time"
+
 	"github.com/webitel/call_center/model"
 	flow "github.com/webitel/engine/pkg/wbt/gen/workflow"
 	"github.com/webitel/wlog"
 	"golang.org/x/sync/singleflight"
-	"time"
 )
 
 var (
@@ -68,9 +71,10 @@ func (qm *Manager) AttemptProcessingActionForm(attemptId int64, action string, f
 
 func (qm *Manager) attemptProcessingActionForm(attemptId int64, action string, fields map[string]string) error {
 
-	qm.log.Debug(fmt.Sprintf("attempt[%d] action form: %v (%v)", attemptId, attemptId, fields),
+	qm.log.Debug(fmt.Sprintf("attempt[%d] action form", attemptId),
 		wlog.Int64("attempt_id", attemptId),
 		wlog.String("action", action),
+		wlog.Any("fields", slices.Sorted(maps.Keys(fields))),
 	)
 
 	attempt, _ := qm.GetAttempt(attemptId)
