@@ -267,7 +267,7 @@ func (queue *InboundChatQueue) process(attempt *Attempt, inviterId, invUserId st
 						conv.SetStop()
 
 					default:
-						fmt.Println("QUEUE ERROR state ", state)
+						attempt.log.Warn("unexpected conversation state", wlog.Int("state", int(state)))
 					}
 				}
 			}

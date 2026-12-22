@@ -487,9 +487,7 @@ func (a *AMQP) subscribeIM() {
 			case model.IMExchange:
 				var data model.IMMessageWrapper
 				json.Unmarshal(m.Body, &data)
-				println(string(m.Body))
 				if data.Echo {
-					println("skip echo")
 					continue
 				}
 				enqueue(a, a.imEvent, &a.imStalled, data.Message, "im")
