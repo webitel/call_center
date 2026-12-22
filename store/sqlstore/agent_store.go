@@ -372,7 +372,7 @@ FROM call_center.cc_agent a_1
     inner join lateral (
         SELECT array_agg(distinct csia.agent_id) xxx
           FROM call_center.cc_queue_skill qs
-            JOIN call_center.cc_skill_in_agent csia ON csia.skill_id = qs.skill_id
+            JOIN call_center.cc_skill_in_agent_effective csia ON csia.skill_id = qs.skill_id
             join call_center.cc_agent aa on aa.id = csia.agent_id
           WHERE qs.enabled
             AND csia.enabled
