@@ -120,7 +120,6 @@ func (qm *Manager) closeAttempts() {
 	var ok bool
 
 	for _, v := range qm.membersCache.Keys() {
-		fmt.Println(v)
 		if id, ok = v.(int64); !ok {
 			continue
 		}
