@@ -284,10 +284,10 @@ github.com/webitel/webitel-go-kit/infra/health v0.3.0 h1:CkmPHLHAFjWYgMtsjPY2Yig
 github.com/webitel/webitel-go-kit/infra/health v0.3.0/go.mod h1:qumOZfpiFfBSIxGd3CMiEyiNKY4xNaVpUh6nlnTgoPk=
 github.com/webitel/webitel-go-kit/infra/otel v0.6.0 h1:FK5Nq22MAYxS8To06oLccNAZLd7R2Lr0SU+wazk5QOM=
 github.com/webitel/webitel-go-kit/infra/otel v0.6.0/go.mod h1:STmo9n9XkIe5m39Djb3rtfek9fp+KeK/zVBkVVcJX9E=
-github.com/webitel/webitel-go-kit/pkg/logging v0.2.0 h1:pYmr1bn82E/RAImWB//xu4AKzuSrPQpyDzMqR91LmOA=
-github.com/webitel/webitel-go-kit/pkg/logging v0.2.0/go.mod h1:cA9Wf9y76muVJO4EKP4KXPtIFeEiJImK4uR2KYVxQWc=
-github.com/webitel/wlog v0.0.0-20260929140055-f81a38037840 h1:yuRJzLjThWrGQCK7yXnr473qNKYh9CxVODEWJiWX25k=
-github.com/webitel/wlog v0.0.0-20260929140055-f81a38037840/go.mod h1:mXyM8hL9tEBLM4K+Uw8QLuGLo6/eX+5Lvv1ks2Y4us8=
+github.com/webitel/webitel-go-kit/pkg/logging v0.3.0 h1:mxoFrR7vE03huROYf8I58OQ+fhDMwJ+EydOzieJ4pGw=
+github.com/webitel/webitel-go-kit/pkg/logging v0.3.0/go.mod h1:cA9Wf9y76muVJO4EKP4KXPtIFeEiJImK4uR2KYVxQWc=
+github.com/webitel/wlog v0.0.0-20261222181624-3f8ba866b078 h1:S4lZq0EmHXgQXCEO5sn9N528BuYRkTB0//erAMmWSOU=
+github.com/webitel/wlog v0.0.0-20261222181624-3f8ba866b078/go.mod h1:p33wB77sWfJH8P9nGKBa5BE9z6gj77yS80CxiCUDTaI=
 github.com/xiang90/probing v0.0.0-20190116061207-43a291ad63a2/go.mod h1:UETIi67q53MR2AWcXfiuqkDkRtnGDLqkBTpCHuJHxtU=
 github.com/xordataexchange/crypt v0.0.3-0.20170626215501-b2862e3d0a77/go.mod h1:aYKd//L2LvnjZzWKhF00oedf4jCCReLcmhLdhm1A27Q=
 github.com/yuin/goldmark v1.1.25/go.mod h1:3hX8gzYuyVAZsxl0MRgGTJEmQBFcNTphYh9decYSb74=
