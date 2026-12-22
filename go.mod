@@ -18,9 +18,9 @@ require (
 	github.com/webitel/webitel-go-kit/infra/health v0.3.0
 	github.com/webitel/webitel-go-kit/infra/otel v0.6.0
 	github.com/webitel/webitel-go-kit/pkg/hostaddr v0.1.0
-	github.com/webitel/webitel-go-kit/pkg/logging v0.2.0
+	github.com/webitel/webitel-go-kit/pkg/logging v0.3.0
 	github.com/webitel/webitel-go-kit/pkg/presign v0.1.0
-	github.com/webitel/wlog v0.0.0-20260929140055-f81a38037840
+	github.com/webitel/wlog v0.0.0-20261222181624-3f8ba866b078
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	golang.org/x/sync v0.23.0
