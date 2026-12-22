@@ -14,6 +14,7 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"github.com/webitel/webitel-go-kit/pkg/logging/redact"
 	"github.com/webitel/wlog"
 
 	"github.com/webitel/call_center/model"
@@ -569,10 +570,20 @@ func (a *AMQP) Close() {
 }
 
 func (a *AMQP) SendJSON(key string, data []byte) *model.AppError {
+	return a.publish(key, data, redact.JSON(data))
+}
+
+func (a *AMQP) sendEvent(key string, e mq.E) *model.AppError {
+	return a.publish(key, []byte(e.ToJSON()), redact.Struct(e))
+}
+
+// publish sends data, body is what the log shows of it.
+func (a *AMQP) publish(key string, data []byte, body redact.Lazy) *model.AppError {
 	// todo, check connection
-	a.log.Debug(fmt.Sprintf("publish %s [%s]", key, string(data)),
+	a.log.Debug("publish "+key,
 		wlog.String("routing", key),
 		wlog.String("exchange", model.CallCenterExchange),
+		wlog.Any("body", body),
 	)
 	err := a.channel.Load().Publish(
 		model.CallCenterExchange,

@@ -32,13 +32,13 @@ type Distribute struct {
 	QueueName        string                    `json:"queue_name"`
 	QueueMaxWaitTime *int                      `json:"queue_max_wait_time,omitempty"`
 	MemberId         *int64                    `json:"member_id"`
-	MemberName       *string                   `json:"member_name"`
+	MemberName       *string                   `json:"member_name" redact:"pii"`
 	MemberJoinedAt   int64                     `json:"member_joined_at"`
 	AgentId          *int                      `json:"agent_id"`
 	MemberChannelId  *string                   `json:"member_channel_id"`
 	AgentChannelId   *string                   `json:"agent_channel_id"`
 	Communication    model.MemberCommunication `json:"communication"`
-	Variables        map[string]string         `json:"variables"`
+	Variables        map[string]string         `json:"variables" redact:"pii"`
 	HasReporting     bool                      `json:"has_reporting"`
 	HasForm          bool                      `json:"has_form,omitempty"`
 	Autosave         bool                      `json:"autosave,omitempty"`
@@ -81,7 +81,7 @@ type DistributeEvent struct {
 
 type TransferEvent struct {
 	ChannelEvent
-	Form        *flow.FormElem `json:"form"`
+	Form        *flow.FormElem `json:"form" redact:"pii"`
 	ToAttemptId int64          `json:"to_attempt_id"`
 	Distribute  Distribute     `json:"distribute"`
 }
@@ -97,12 +97,12 @@ type AnsweredEvent struct {
 
 type BridgedEvent struct {
 	ChannelEvent
-	Form *flow.FormElem `json:"form,omitempty"`
+	Form *flow.FormElem `json:"form,omitempty" redact:"pii"`
 }
 
 type NextFormEvent struct {
 	ChannelEvent
-	Form *flow.FormElem `json:"form,omitempty"`
+	Form *flow.FormElem `json:"form,omitempty" redact:"pii"`
 }
 
 type ProcessingEvent struct {

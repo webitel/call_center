@@ -13,6 +13,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/webitel/call_center/model"
 	"github.com/webitel/call_center/store"
+	"github.com/webitel/webitel-go-kit/pkg/logging/redact"
 	"github.com/webitel/wlog"
 	"sync/atomic"
 )
@@ -112,7 +113,7 @@ func (l *sqlLogger) Printf(format string, v ...any) {
 	if l.minDuration < v[3].(time.Duration) {
 		l.log.Warn("sql query",
 			wlog.String("query", v[1].(string)),
-			wlog.String("parameters", v[2].(string)),
+			wlog.String("parameters", redact.ArgsText(v[2].(string))),
 			wlog.Duration("duration", v[3].(time.Duration)),
 		)
 	}
