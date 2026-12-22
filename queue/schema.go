@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"time"
+
 	"github.com/webitel/call_center/model"
 	flow "github.com/webitel/engine/pkg/wbt/gen/workflow"
 	"github.com/webitel/wlog"
 	"golang.org/x/sync/singleflight"
-	"maps"
-	"slices"
-	"time"
 )
 
 var (
