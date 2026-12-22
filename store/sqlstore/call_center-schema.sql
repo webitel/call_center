@@ -7062,7 +7062,8 @@ SELECT
     NULL::bigint AS domain_id,
     NULL::integer AS agent_id,
     NULL::jsonb AS agents,
-    NULL::integer AS max_member_limit;
+    NULL::integer AS max_member_limit,
+    NULL::character varying AS description;
 
 
 --
@@ -13944,7 +13945,8 @@ CREATE OR REPLACE VIEW call_center.cc_agent_in_queue_view AS
             WHEN (q.min_online_agents > 0) THEN GREATEST(((COALESCE(array_length(a.agent_p_ids, 1), 0) + COALESCE(array_length(a.agent_on_ids, 1), 0)) - q.min_online_agents), 0)
             ELSE NULL::integer
         END, 'busy', COALESCE(array_length(a.agent_b_ids, 1), 0)) AS agents,
-    q.max_member_limit
+    q.max_member_limit,
+    q.description
    FROM (( SELECT call_center.cc_get_lookup((q_1.id)::bigint, q_1.name) AS queue,
             q_1.priority,
             q_1.type,
@@ -13967,6 +13969,7 @@ CREATE OR REPLACE VIEW call_center.cc_agent_in_queue_view AS
                   WHERE (a_1_1.queue_id = q_1.id)) AS active_members,
             q_1.id AS queue_id,
             q_1.name AS queue_name,
+            q_1.description,
             q_1.team_id,
             a_1.domain_id,
             a_1.id AS agent_id,
