@@ -265,7 +265,7 @@ func (call *CallImpl) SetRecordings(domainId int64, all, mono bool) {
 	vars := call.callRequest.Variables
 	call.callRequest.Applications = append(call.callRequest.Applications, &model.CallRequestApplication{
 		AppName: "wbt_record_session",
-		Args:    call.cm.RecordSessionUri(domainId, call.Id(), vars["wbt_from_number"], vars["wbt_destination"]),
+		Args:    call.cm.RecordSessionURI(domainId, call.Id(), vars["wbt_from_number"], vars["wbt_destination"]),
 	})
 }
 

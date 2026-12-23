@@ -6,8 +6,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/webitel/call_center/model"
 	"github.com/webitel/storage/pkg/sysurl"
+
+	"github.com/webitel/call_center/model"
 )
 
 type stubSigner struct{}
@@ -44,7 +45,7 @@ func recordName(t *testing.T, link string) (raw, decoded string) {
 	return raw, values.Get("name")
 }
 
-func TestRecordSessionUri(t *testing.T) {
+func TestRecordSessionURI(t *testing.T) {
 	// synctest starts the clock at 2000-01-01 00:00:00 UTC.
 	cases := []struct {
 		name        string
@@ -78,15 +79,17 @@ func TestRecordSessionUri(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				link := newRecordManager(t).RecordSessionUri(1, "c1", tc.from, tc.destination)
+				link := newRecordManager(t).RecordSessionURI(1, "c1", tc.from, tc.destination)
 
 				raw, name := recordName(t, link)
 				if raw != tc.wantRaw {
 					t.Errorf("raw name = %q, want %q", raw, tc.wantRaw)
 				}
+
 				if name != tc.wantName {
 					t.Errorf("name = %q, want %q", name, tc.wantName)
 				}
+
 				if !strings.HasSuffix(link, "&.mp3") {
 					t.Errorf("link = %q, want .mp3 format suffix", link)
 				}

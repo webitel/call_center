@@ -45,7 +45,7 @@ type CallManager interface {
 	GetFlowUri() string
 	RingtoneUri(domainId int64, id int, mimeType string) string
 	MediaUri(domainId int64, id int, mimeType string) string
-	RecordSessionUri(domainId int64, id, from, destination string) string
+	RecordSessionURI(domainID int64, id, from, destination string) string
 	HangupManyCall(cause string, ids ...string)
 	HangupById(id, node string) *model.AppError
 }
@@ -347,8 +347,8 @@ func (cm *CallManagerImpl) MediaUri(domainId int64, id int, mimeType string) str
 	return cm.mediaStreamUri("$${cdr_url}", domainId, id, mimeType)
 }
 
-func (cm *CallManagerImpl) RecordSessionUri(domainId int64, id, from, destination string) string {
-	link, err := cm.sysurl.RecordingUpload(domainId, id, recordFileName(from, destination), "mp3", nil)
+func (cm *CallManagerImpl) RecordSessionURI(domainID int64, id, from, destination string) string {
+	link, err := cm.sysurl.RecordingUpload(domainID, id, recordFileName(from, destination), "mp3", nil)
 	if err != nil {
 		cm.log.Error("build record session link", wlog.Err(err))
 		return ""

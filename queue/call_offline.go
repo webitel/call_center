@@ -168,7 +168,7 @@ func (queue *OfflineCallQueue) run(team *agentTeam, attempt *Attempt, agent agen
 			Recordings:  recordings,
 			RecordMono:  recordMono,
 			RecordAll:   recordAll,
-			RecordUri: queue.CallManager().RecordSessionUri(attempt.resource.Gateway().DomainId, call.Id(),
+			RecordUri: queue.CallManager().RecordSessionURI(attempt.resource.Gateway().DomainId, call.Id(),
 				callRequest.Variables["wbt_from_number"], callRequest.Variables["wbt_destination"]),
 		}),
 	})
