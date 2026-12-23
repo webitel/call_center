@@ -310,7 +310,7 @@ func testCallStates(cm CallManager, t *testing.T) {
 			case CALL_STATE_JOIN:
 				err := call.Hangup(model.CALL_HANGUP_NO_ANSWER, false, nil)
 				if err != nil {
-					t.Errorf(err.Error())
+					t.Error(err)
 				}
 			case CALL_STATE_HANGUP:
 				if call.HangupCause() != model.CALL_HANGUP_NO_ANSWER {
@@ -356,7 +356,7 @@ func testCallHold(cm CallManager, t *testing.T) {
 			case CALL_STATE_ACCEPT:
 				err := call.Hold()
 				if err != nil {
-					t.Errorf(err.Error())
+					t.Error(err)
 				}
 				err = call.Hangup(model.CALL_HANGUP_NO_ANSWER, false, nil)
 				if err != nil {

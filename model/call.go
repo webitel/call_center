@@ -83,8 +83,6 @@ const (
 	CallActionAmdName      = "amd"
 )
 
-var CallRecordFileTemplate = "${strepoch()}_${url_encode ${wbt_from_number}}_${url_encode ${wbt_destination}}.mp3"
-
 type inboundCallData struct {
 	CallId          string  `json:"call_id" db:"call_id"`
 	CallState       string  `json:"call_state" db:"call_state"`

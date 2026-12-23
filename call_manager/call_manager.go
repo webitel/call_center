@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/webitel/call_center/external_commands"
 	"github.com/webitel/call_center/model"
@@ -42,7 +45,7 @@ type CallManager interface {
 	GetFlowUri() string
 	RingtoneUri(domainId int64, id int, mimeType string) string
 	MediaUri(domainId int64, id int, mimeType string) string
-	RecordSessionUri(domainId int64, id string) string
+	RecordSessionURI(domainID int64, id, from, destination string) string
 	HangupManyCall(cause string, ids ...string)
 	HangupById(id, node string) *model.AppError
 }
@@ -344,14 +347,23 @@ func (cm *CallManagerImpl) MediaUri(domainId int64, id int, mimeType string) str
 	return cm.mediaStreamUri("$${cdr_url}", domainId, id, mimeType)
 }
 
-func (cm *CallManagerImpl) RecordSessionUri(domainId int64, id string) string {
-	link, err := cm.sysurl.RecordingUpload(domainId, id, model.CallRecordFileTemplate, "mp3", nil)
+func (cm *CallManagerImpl) RecordSessionURI(domainID int64, id, from, destination string) string {
+	link, err := cm.sysurl.RecordingUpload(domainID, id, recordFileName(from, destination), "mp3", nil)
 	if err != nil {
 		cm.log.Error("build record session link", wlog.Err(err))
 		return ""
 	}
 
 	return "http_cache://http://$${cdr_url}" + link
+}
+
+// recordFileName returns the recording name escaped for a query value.
+func recordFileName(from, destination string) string {
+	return fmt.Sprintf("%d_%s_%s.mp3", time.Now().Unix(), escapeQueryValue(from), escapeQueryValue(destination))
+}
+
+func escapeQueryValue(s string) string {
+	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
 func (cm *CallManagerImpl) mediaStreamUri(host string, domainId int64, id int, mimeType string) string {
