@@ -14,7 +14,7 @@ To enable it:
    in order, from `store/sqlstore/migration/26.dev/`:
    `email_queue_join.sql`, `email_distribution.sql`, `email_last_bridged_indexes.sql`,
    `email_attempt_lifecycle.sql`, `email_status_sync.sql`, `email_service_inbox.sql`,
-   `email_route.sql`.
+   `email_service_inbox_accepted_by.sql`, `email_route.sql`.
    `email_last_bridged_indexes.sql` uses `CREATE INDEX CONCURRENTLY`, so run it outside a transaction.
 3. Deploy email-service, engine and every `call_center` node, then `flow_manager`. Set
    `EMAIL_DISTRIBUTION=true` and `EMAIL_LIFECYCLE=true`, and `EMAIL_ATTEMPT_PUBLISHER=true` last.
