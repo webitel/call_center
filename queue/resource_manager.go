@@ -53,7 +53,11 @@ func (r *ResourceManager) Get(id int64, updatedAt int64) (ResourceObject, *model
 		if config, err := r.app.GetOutboundResourceById(id); err != nil {
 			return nil, err
 		} else {
-			if gw, err := r.app.GetGateway(config.GatewayId); err != nil {
+			if config.IsApp() {
+				// the app resource dials the IM contact, no gateway
+				resource, _ := NewResource(config, model.SipGateway{}, r.log)
+				return resource, nil
+			} else if gw, err := r.app.GetGateway(config.GatewayId); err != nil {
 				return nil, err
 			} else {
 				resource, _ := NewResource(config, *gw, r.log)

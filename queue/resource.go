@@ -27,6 +27,8 @@ type ResourceObject interface {
 	Variables() map[string]string
 	Take(cancel <-chan struct{}) *model.AppError
 	Gateway() *model.SipGateway
+	// IsApp: the resource calls the Mobile Voice SDK application (IM contact), Gateway() is empty.
+	IsApp() bool
 	Log() *wlog.Logger
 	SetSuccessivelyErrors(se uint16)
 }
@@ -52,6 +54,7 @@ type Resource struct {
 	gatewayId             *int64
 	emailProfileId        *int
 	gateway               model.SipGateway
+	app                   bool
 	log                   *wlog.Logger
 	sync.RWMutex
 }
@@ -68,6 +71,7 @@ func NewResource(config *model.OutboundResource, gw model.SipGateway, log *wlog.
 		variables:             model.MapStringInterfaceToString(config.Variables),
 		displayNumbers:        config.DisplayNumbers,
 		gateway:               gw,
+		app:                   config.IsApp(),
 		log: log.With(
 			wlog.String("scope", "resource"),
 			wlog.Int("resource_id", config.Id),
@@ -127,7 +131,15 @@ func (r *Resource) SetSuccessivelyErrors(se uint16) {
 	r.Unlock()
 }
 
+func (r *Resource) IsApp() bool {
+	return r.app
+}
+
 func (r *Resource) Variables() map[string]string {
+	if r.app {
+		return r.variables
+	}
+
 	return model.UnionStringMaps(
 		r.variables,
 		r.gateway.Variables(),

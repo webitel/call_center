@@ -30,7 +30,7 @@ select r.id,
        r.variables,
        r.max_successively_errors,
        r.successively_errors,
-       r.gateway_id,
+       coalesce(r.gateway_id, 0) gateway_id,
        coalesce(r.error_ids, '{}'::varchar[])       error_ids,
        array(select d.display
              from call_center.cc_outbound_resource_display d

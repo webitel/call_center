@@ -15,6 +15,7 @@ import (
 	"github.com/webitel/wlog"
 
 	p "github.com/webitel/call_center/gen/im/api/gateway/v1"
+	v "github.com/webitel/call_center/gen/im/service/voip/v1"
 	"github.com/webitel/call_center/model"
 )
 
@@ -25,6 +26,7 @@ type Client struct {
 	startOnce  sync.Once
 	*wbt.Client[p.ThreadManagementClient]
 	preview *wbt.Client[p.ThreadPreviewServiceClient]
+	voip    *wbt.Client[v.IdentityClient]
 	log     *wlog.Logger
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -70,6 +72,7 @@ func (cm *Client) Start() error {
 		if err != nil {
 			return
 		}
+		cm.startVoip(opts...)
 		go cm.listenEvents()
 	})
 	return err
@@ -78,6 +81,9 @@ func (cm *Client) Start() error {
 func (cm *Client) Stop() {
 	cm.log.Debug("stopping " + ServiceName + " client")
 	_ = cm.Client.Close()
+	if cm.voip != nil {
+		_ = cm.voip.Close()
+	}
 	cm.cancel()
 }
 

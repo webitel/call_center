@@ -116,6 +116,7 @@ func (queue *PredictCallQueue) runPark(attempt *Attempt) {
 
 	retryCounter := 1
 	var dst, callerIdNumber string
+	var endpointVars map[string]string
 	resourceIds := make([]int, 0, 0)
 	var allowCall bool = true
 	var flip *model.AttemptFlipResource
@@ -124,12 +125,13 @@ func (queue *PredictCallQueue) runPark(attempt *Attempt) {
 retry_:
 
 	if allowCall {
-		dst = attempt.resource.Gateway().Endpoint(attempt.Destination())
 		callerIdNumber = attempt.Display()
+		dst, endpointVars = queue.memberEndpoint(attempt, callerIdNumber)
 	} else {
 		// error/REQUESTED_CHAN_UNAVAIL
 		dst = "null"
 		callerIdNumber = ""
+		endpointVars = attempt.resource.Gateway().Variables()
 	}
 
 	attempt.Log("JOINED")
@@ -151,7 +153,7 @@ retry_:
 	callRequest.Variables = model.UnionStringMaps(
 		callRequest.Variables,
 		attempt.resource.Variables(),
-		attempt.resource.Gateway().Variables(),
+		endpointVars,
 	)
 
 	attempt.Log("make member call")
@@ -227,6 +229,40 @@ last_:
 	}
 }
 
+// memberEndpoint is the dial string and the variables of the member leg on the attempt resource:
+// the SIP gateway, or for the [app] resource the IM contact (destination) resolved by the voip.Identity
+// with the caller of the display number (IM contact of the [bot] or [webitel] user) ;
+// a contact that can not be called is dialed as error/<cause> to finish the member call with that cause.
+func (queue *PredictCallQueue) memberEndpoint(attempt *Attempt, callerIdNumber string) (string, map[string]string) {
+	if !attempt.resource.IsApp() {
+		gw := attempt.resource.Gateway()
+		return gw.Endpoint(attempt.Destination()), gw.Variables()
+	}
+
+	contact, err := queue.queueManager.app.IMClient().GetVoipContact(attempt.Context, queue.DomainId(), attempt.Destination(), callerIdNumber)
+	switch {
+	case err != nil:
+		attempt.Log("resolve im contact " + attempt.Destination() + ": " + err.Error())
+		return "error/DESTINATION_OUT_OF_ORDER", nil
+	case contact == nil:
+		attempt.Log("im contact " + attempt.Destination() + " not found")
+		return "error/UNALLOCATED_NUMBER", nil
+	case contact.HangupCause != "":
+		attempt.Log("im contact " + attempt.Destination() + " declined: " + contact.HangupCause + " (" + contact.Decline + ")")
+		return "error/" + contact.HangupCause, nil
+	}
+
+	vars := map[string]string{
+		"sip_h_X-Webitel-Direction": "internal",
+		"sip_h_X-Webitel-Domain-Id": fmt.Sprintf("%d", queue.DomainId()),
+	}
+	for k, v := range contact.Variables {
+		vars[k] = v
+	}
+
+	return contact.Endpoint(), vars
+}
+
 // originateTimeout is the time to wait for the member to answer the current
 // communication: the timeout of its type when the queue sets one, otherwise
 // the queue's originate timeout.
@@ -297,6 +333,12 @@ func (queue *PredictCallQueue) memberCallRequest(attempt *Attempt, dst, callerId
 			},
 		),
 		Applications: make([]*model.CallRequestApplication, 0, 2),
+	}
+
+	if attempt.resource.IsApp() {
+		// no gateway: the member is the IM contact
+		delete(callRequest.Variables, model.CallVariableGatewayId)
+		delete(callRequest.Variables, "wbt_from_id")
 	}
 
 	memberId := attempt.MemberId()
