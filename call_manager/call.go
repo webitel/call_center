@@ -262,7 +262,7 @@ func (call *CallImpl) setRinging(e *model.CallActionRinging) {
 	call.info = e.CallActionInfo
 	call.ringingAt = e.Timestamp
 
-	if call.ringTimeout == nil && call.callRequest.Timeout > 0 {
+	if call.ringTimeout == nil && call.callRequest != nil && call.callRequest.Timeout > 0 {
 		call.ringTimeout = time.AfterFunc(time.Duration(call.callRequest.Timeout)*time.Second, func() {
 			if call.GetState() < CALL_STATE_ACCEPT {
 				call.Hangup(model.CALL_HANGUP_NO_ANSWER, false, nil)
@@ -278,7 +278,7 @@ func (call *CallImpl) setRinging(e *model.CallActionRinging) {
 func (call *CallImpl) setProgress(e *model.CallActionProgress) {
 	call.Lock()
 
-	if call.progressAt == 0 && call.ringTimeout != nil && call.callRequest.Timeout > 0 {
+	if call.progressAt == 0 && call.ringTimeout != nil && call.callRequest != nil && call.callRequest.Timeout > 0 {
 		call.ringTimeout.Reset(time.Duration(call.callRequest.Timeout) * time.Second)
 	}
 
