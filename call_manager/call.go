@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/webitel/wlog"
 
@@ -116,6 +117,7 @@ type CallImpl struct {
 	bridgeAt    int64
 	hangupAt    int64
 	reportingAt int64
+	progressAt  int64
 
 	transferTo            *string
 	transferFrom          *string
@@ -133,6 +135,8 @@ type CallImpl struct {
 	variables map[string]any
 
 	log *wlog.Logger
+
+	ringTimeout *time.Timer
 
 	sync.RWMutex
 }
@@ -257,15 +261,42 @@ func (call *CallImpl) setRinging(e *model.CallActionRinging) {
 	call.Lock()
 	call.info = e.CallActionInfo
 	call.ringingAt = e.Timestamp
+
+	if call.ringTimeout == nil && call.callRequest != nil && call.callRequest.Timeout > 0 {
+		call.ringTimeout = time.AfterFunc(time.Duration(call.callRequest.Timeout)*time.Second, func() {
+			if call.GetState() < CALL_STATE_ACCEPT {
+				call.Hangup(model.CALL_HANGUP_NO_ANSWER, false, nil)
+			}
+		})
+	}
+
 	call.Unlock()
 
 	call.setState(CALL_STATE_RINGING)
+}
+
+func (call *CallImpl) setProgress(e *model.CallActionProgress) {
+	call.Lock()
+
+	if call.progressAt == 0 && call.ringTimeout != nil && call.callRequest != nil && call.callRequest.Timeout > 0 {
+		call.ringTimeout.Reset(time.Duration(call.callRequest.Timeout) * time.Second)
+	}
+
+	if call.progressAt == 0 {
+		call.progressAt = e.Timestamp
+	}
+	call.Unlock()
 }
 
 func (call *CallImpl) setActive(e *model.CallActionActive) {
 	if call.acceptAt == 0 {
 		call.Lock()
 		call.acceptAt = e.Timestamp
+
+		if call.ringTimeout != nil {
+			call.ringTimeout.Stop()
+		}
+
 		call.Unlock()
 
 		call.setState(CALL_STATE_ACCEPT)
@@ -278,6 +309,11 @@ func (call *CallImpl) setBridge(e *model.CallActionBridge) {
 	call.Lock()
 	call.bridgeAt = e.Timestamp
 	call.bridgedId = model.NewString(e.BridgedId)
+
+	if call.ringTimeout != nil {
+		call.ringTimeout.Stop()
+	}
+
 	call.Unlock()
 
 	call.setState(CALL_STATE_BRIDGE)
@@ -328,6 +364,11 @@ func (call *CallImpl) setHangup(e *model.CallActionHangup) {
 	if call.hangupAt == 0 {
 		call.hangup = e
 		call.cm.removeFromCacheCall(call)
+
+		if call.ringTimeout != nil {
+			call.ringTimeout.Stop()
+		}
+
 		call.hangupAt = e.Timestamp
 		if call.hangupAt == 0 {
 			call.log.Warn(fmt.Sprintf("call %s set server hangup time", call.Id()))
