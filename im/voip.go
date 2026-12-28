@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+
 	"github.com/webitel/engine/pkg/wbt"
 	"github.com/webitel/wlog"
 
@@ -13,7 +16,18 @@ import (
 
 const ServiceNameAccount = "im-account-service"
 
-func (cm *Client) startVoip(opts ...wbt.Option) {
+// startVoip connects to the im-account-service: its server certificate is issued for its own name,
+// so the TLS config of the im-gateway-service is cloned with that ServerName.
+func (cm *Client) startVoip() {
+	var opts []wbt.Option
+	if cm.tls != nil {
+		t := cm.tls.Clone()
+		t.ServerName = ServiceNameAccount
+		opts = append(opts, wbt.WithGrpcOptions(
+			grpc.WithTransportCredentials(credentials.NewTLS(t)),
+		))
+	}
+
 	var err error
 	if cm.voip, err = wbt.NewClient(cm.consulAddr, ServiceNameAccount, v.NewIdentityClient, opts...); err != nil {
 		cm.log.Error("creating im voip service connection", wlog.Err(err))
