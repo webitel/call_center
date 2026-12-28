@@ -940,14 +940,20 @@ where x.channel notnull`, map[string]any{
 	return result, nil
 }
 
-func (s *SqlMemberStore) SchemaResult(attemptId int64, callback *model.AttemptCallback, maxAttempts uint, waitBetween uint64, perNum bool) (*model.AttemptLeaving, *model.AppError) {
+func (s *SqlMemberStore) SchemaResult(
+	attemptID int64,
+	callback *model.AttemptCallback,
+	maxAttempts uint,
+	waitBetween uint64,
+	perNum bool,
+) (*model.AttemptLeaving, *model.AppError) {
 	var result *model.AttemptLeaving
 	err := s.GetMaster().SelectOne(&result, `select call_center.cc_view_timestamp(x.last_state_change)::int8 as "timestamp", x.member_stop_cause, x.result
 from call_center.cc_attempt_schema_result(:AttemptId::int8, :Status::varchar, :Description::varchar, :ExpireAt::timestamptz,
-	:NextCallAt::timestamptz, :StickyAgentId::int, :Vars::jsonb, :MaxAttempts::int, :WaitBetween::int, :ExcludeDest::bool, :PerNum::bool)
+	:NextCallAt::timestamp, :StickyAgentId::int, :Vars::jsonb, :MaxAttempts::int, :WaitBetween::int, :ExcludeDest::bool, :PerNum::bool)
 	as x (last_state_change timestamptz, member_stop_cause varchar, result varchar)
 where x.last_state_change notnull`, map[string]any{
-		"AttemptId":     attemptId,
+		"AttemptId":     attemptID,
 		"Status":        callback.Status,
 		"Description":   callback.Description,
 		"ExpireAt":      callback.ExpireAt,
