@@ -63,6 +63,10 @@ type AttemptCallback struct {
 	OnlyCurrentCommunication    *bool
 }
 
+func (c AttemptCallback) IsShutdown() bool {
+	return c.Status == "shutdown"
+}
+
 type SchemaResultType int
 
 const (

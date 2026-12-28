@@ -1644,6 +1644,18 @@ func (qm *Manager) ReportingAttempt(attemptId int64, result model.AttemptCallbac
 		return nil
 	}
 
+	if !system && attempt.isInboundCallReservedWithoutAgent() && !result.IsShutdown() {
+		attempt.log.Info("trying to send reporting on attempt without agent")
+
+		return model.NewAppError(
+			"Queue.ReportingAttempt",
+			"queue.reporting.no_agent",
+			nil,
+			"attempt has no agent assigned",
+			http.StatusConflict,
+		)
+	}
+
 	attempt.DropDraftResult()
 
 	if err := qm.processAttemptCallback(attempt, &result, system); err != nil {

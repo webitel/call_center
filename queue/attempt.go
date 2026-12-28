@@ -124,6 +124,22 @@ func NewAttempt(ctx context.Context, member *model.MemberAttempt, log *wlog.Logg
 	return a
 }
 
+func (a *Attempt) isInboundCallReservedWithoutAgent() bool {
+	return a != nil &&
+		a.IsReserved() &&
+		a.channel == model.QueueChannelCall &&
+		a.queue != nil &&
+		a.queue.TypeName() == "inbound"
+}
+
+func (a *Attempt) IsReserved() bool {
+	if a == nil {
+		return false
+	}
+
+	return a.GetState() == model.MemberStateWaitAgent || a.GetState() == model.MemberStateOffering
+}
+
 func (a *Attempt) IsReservedAgent(agentID, userID int64) bool {
 	if a.Agent() == nil {
 		a.log.Info("attempt with empty agent object")
