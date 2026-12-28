@@ -82,8 +82,8 @@ func (queue *PredictCallQueue) runParkSequential(attempt *Attempt) {
 // communication. true means a person answered and the call was handed to the
 // agents (runOfferingAgents now owns the attempt).
 func (queue *PredictCallQueue) dialCommunication(attempt *Attempt) (bool, *model.AppError) {
-	dst := attempt.resource.Gateway().Endpoint(attempt.Destination())
 	callerIdNumber := attempt.Display()
+	dst, endpointVars := queue.memberEndpoint(attempt, callerIdNumber)
 
 	attempt.Log(fmt.Sprintf("JOINED communication %d", attempt.CommunicationIdx()))
 
@@ -96,7 +96,7 @@ func (queue *PredictCallQueue) dialCommunication(attempt *Attempt) (bool, *model
 	callRequest.Variables = model.UnionStringMaps(
 		callRequest.Variables,
 		attempt.resource.Variables(),
-		attempt.resource.Gateway().Variables(),
+		endpointVars,
 	)
 
 	attempt.Log("make member call")

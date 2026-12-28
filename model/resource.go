@@ -19,9 +19,17 @@ var (
 
 type OutboundResourceUnReserveStrategy string
 
+const (
+	// OutboundResourceTypeGateway originates calls through the SIP gateway (default)
+	OutboundResourceTypeGateway = "gateway"
+	// OutboundResourceTypeApp originates calls to the Mobile Voice SDK application: the destination is the IM contact
+	OutboundResourceTypeApp = "app"
+)
+
 type OutboundResourceParameters struct {
 	SipCidType       string `json:"cid_type" db:"-"`
 	IgnoreEarlyMedia string `json:"ignore_early_media" db:"-"`
+	Type             string `json:"type" db:"-"`
 }
 
 type OutboundResource struct {
@@ -39,6 +47,11 @@ type OutboundResource struct {
 	ErrorIds              StringArray                `json:"error_ids" db:"error_ids"`
 	GatewayId             int64                      `json:"gateway_id" db:"gateway_id"`
 	Parameters            OutboundResourceParameters `json:"parameters" db:"parameters"`
+}
+
+// IsApp reports whether the resource calls the Mobile Voice SDK application (no gateway).
+func (r *OutboundResource) IsApp() bool {
+	return r.Parameters.Type == OutboundResourceTypeApp
 }
 
 type SipGateway struct {
