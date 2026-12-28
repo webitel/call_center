@@ -72,7 +72,7 @@ func (cm *Client) Start() error {
 		if err != nil {
 			return
 		}
-		cm.startVoip(opts...)
+		cm.startVoip()
 		go cm.listenEvents()
 	})
 	return err
