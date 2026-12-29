@@ -30,7 +30,7 @@ begin
     where id = attempt_id_ and state != 'leaving'
         and not (
             channel = 'call'
-            and coalesce(queue_type, 0) = 1
+            and coalesce(queue_type, 0) in (1, 4, 5)
             and state in ('wait_agent', 'offering')
             and coalesce(status_, '') != 'shutdown'
         )

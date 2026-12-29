@@ -126,7 +126,8 @@ func (qm *Manager) closeAttempts() {
 
 		err = qm.ReportingAttempt(id, model.AttemptCallback{
 			Status: "shutdown", // TODO
-		}, false, false)
+
+		}, false, false, true)
 		if err != nil {
 			qm.log.Error(err.Error(),
 				wlog.Err(err),
@@ -1623,16 +1624,16 @@ func (qm *Manager) processAttemptCallback(a *Attempt, result *model.AttemptCallb
 	return nil
 }
 
-func (qm *Manager) ReportingAttempt(attemptId int64, result model.AttemptCallback, system, draft bool) *model.AppError {
+func (qm *Manager) ReportingAttempt(attemptID int64, result model.AttemptCallback, system, draft, shutdown bool) *model.AppError {
 	result.Status = cmp.Or(result.Status, "abandoned")
 	qm.log.Debug("processing attempt callback",
-		wlog.Int64("attempt_id", attemptId),
+		wlog.Int64("attempt_id", attemptID),
 		wlog.String("status", result.Status),
 		wlog.String("system", strconv.FormatBool(system)),
 		wlog.Int("variables_count", len(result.Variables)),
 	)
 
-	attempt, _ := qm.GetAttempt(attemptId)
+	attempt, _ := qm.GetAttempt(attemptID)
 
 	if attempt != nil && draft {
 		attempt.UseDraft(&result)
@@ -1644,14 +1645,14 @@ func (qm *Manager) ReportingAttempt(attemptId int64, result model.AttemptCallbac
 		return nil
 	}
 
-	if !system && attempt.isInboundCallReservedWithoutAgent() && !result.IsShutdown() {
-		attempt.log.Info("trying to send reporting on attempt without agent")
+	if !system && attempt.isCallReservedWithoutAnsweredAgent() && !shutdown {
+		attempt.log.Info("trying to send reporting on attempt not answered by agent yet")
 
 		return model.NewAppError(
 			"Queue.ReportingAttempt",
-			"queue.reporting.no_agent",
+			"queue.reporting.not_answered",
 			nil,
-			"attempt has no agent assigned",
+			"attempt is not answered by agent yet",
 			http.StatusConflict,
 		)
 	}
@@ -1664,7 +1665,7 @@ func (qm *Manager) ReportingAttempt(attemptId int64, result model.AttemptCallbac
 
 	cfg := attempt.ReportingConfig()
 	res, err := qm.store.Member().CallbackReporting(
-		attemptId,
+		attemptID,
 		&result,
 		cfg.MaxAttempts,
 		cfg.WaitBetween,
@@ -1676,16 +1677,16 @@ func (qm *Manager) ReportingAttempt(attemptId int64, result model.AttemptCallbac
 	}
 
 	if !system {
-		if closeErr := qm.closeBeforeReporting(attemptId, res, result.Status, attempt); closeErr != nil {
+		if closeErr := qm.closeBeforeReporting(attemptID, res, result.Status, attempt); closeErr != nil {
 			qm.log.Warn(
 				"closing channel before reporting",
-				wlog.Int64("attempt_id", attemptId),
+				wlog.Int64("attempt_id", attemptID),
 				wlog.Err(closeErr),
 			)
 		}
 	}
 
-	return qm.doLeavingReporting(attemptId, attempt, res, &result)
+	return qm.doLeavingReporting(attemptID, attempt, res, &result)
 }
 
 func (qm *Manager) doLeavingReporting(attemptId int64, attempt *Attempt, res *model.AttemptReportingResult, result *model.AttemptCallback) *model.AppError {

@@ -124,12 +124,12 @@ func NewAttempt(ctx context.Context, member *model.MemberAttempt, log *wlog.Logg
 	return a
 }
 
-func (a *Attempt) isInboundCallReservedWithoutAgent() bool {
+func (a *Attempt) isCallReservedWithoutAnsweredAgent() bool {
 	return a != nil &&
 		a.IsReserved() &&
 		a.channel == model.QueueChannelCall &&
 		a.queue != nil &&
-		a.queue.TypeName() == "inbound"
+		isQueueHoldingCaller(a.queue.TypeName())
 }
 
 func (a *Attempt) IsReserved() bool {
@@ -137,7 +137,11 @@ func (a *Attempt) IsReserved() bool {
 		return false
 	}
 
-	return a.GetState() == model.MemberStateWaitAgent || a.GetState() == model.MemberStateOffering
+	state := a.GetState()
+
+	return state == model.MemberStateWaitAgent ||
+		state == model.MemberStateOffering ||
+		state == HookMissed
 }
 
 func (a *Attempt) IsReservedAgent(agentID, userID int64) bool {
