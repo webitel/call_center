@@ -191,8 +191,15 @@ func New(options ...string) (outApp *App, outErr error) {
 	app.callManager = call_manager.NewCallManager(app.GetInstanceId(), app.Cluster().ServiceDiscovery(), app.MQ, sysURL, app.Log)
 	app.callManager.Start()
 
+	emailQueueBatch := 0
+	if qs := app.Config().EmailSettings; qs.EmailDistribution {
+		if qs.EmailDistributionQueueBatch <= 0 {
+			return nil, errors.New("email distribution: queue batch must be positive")
+		}
+		emailQueueBatch = qs.EmailDistributionQueueBatch
+	}
 	app.engine = engine.NewEngine(app, *app.id, app.Store, app.Config().QueueSettings.EnableOmnichannel,
-		app.Config().QueueSettings.PollingInterval, app.Log)
+		emailQueueBatch, app.Config().QueueSettings.PollingInterval, app.Log)
 	app.engine.Start()
 
 	app.agentManager = agent_manager.NewAgentManager(app.GetInstanceId(), app.Store, app.MQ, app.Log)

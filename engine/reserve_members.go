@@ -14,7 +14,7 @@ func (e *EngineImp) ReserveMembers() {
 		return
 	}
 	st := time.Now()
-	cnt, err := e.store.Member().ReserveMembersByNode(e.nodeId, e.enableOmnichannel)
+	cnt, err := e.store.Member().ReserveMembersByNode(e.nodeId, e.enableOmnichannel, e.emailQueueBatch)
 	if err != nil {
 		e.log.Error(err.Error(),
 			wlog.Err(err),
