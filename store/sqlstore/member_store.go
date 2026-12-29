@@ -313,7 +313,7 @@ as x (
     team_updated_at int8,
     agent_updated_at int8
 )
-where :Force::bool or not exists(select 1 from call_center.cc_member_attempt a where a.agent_id = :AgentId and a.state != 'leaving' for update )`, map[string]any{
+where :Force::bool or not exists(select 1 from call_center.cc_member_attempt a where a.agent_id = :AgentId and a.state != 'leaving' and not (a.channel = 'email' and a.state = 'postponed') for update )`, map[string]any{
 		"Node":      node,
 		"DomainId":  domainId,
 		"Dest":      dest,
@@ -694,6 +694,7 @@ func (s *SqlMemberStore) RenewalProcessing(domainId, attId int64, renewalSec uin
 			where a.id = :Id::int8
 				and ca.domain_id = :DomainId::int8
 				and a.state = 'processing'
+				and a.channel <> 'email'
 		)
 		update call_center.cc_member_attempt a
 		set
