@@ -102,7 +102,7 @@ begin
                                        )
                                   then m.stop_cause else  attempt.result end,
 
-            ready_at = (case when next_offering_at_ notnull then (next_offering_at_)::timestamp at time zone tz.names[1]
+            ready_at = (case when next_offering_at_ notnull then (next_offering_at_)::timestamp at time zone coalesce(ctz.sys_name, tz.names[1])
                             else (now() + (wait_between_retries_ || ' sec')::interval)::timestamptz end)::timestamptz,
 
             last_agent      = coalesce(attempt.agent_id, m.last_agent),
@@ -126,6 +126,7 @@ begin
             attempts        = m.attempts + 1                     --TODO
         from call_center.cc_member m2
                  left join flow.calendar_timezone_offsets tz on tz.id = m2.sys_offset_id
+                 left join flow.calendar_timezones ctz on ctz.id = m2.timezone_id
         where m.id = attempt.member_id and m.id = m2.id
         returning m.stop_cause into stop_cause_;
     end if;
