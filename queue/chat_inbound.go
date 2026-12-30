@@ -55,17 +55,16 @@ func NewInboundChatQueue(base BaseQueue, settings InboundChatQueueSettings) Queu
 }
 
 func (queue *InboundChatQueue) DistributeAttempt(attempt *Attempt) *model.AppError {
-
 	if attempt.MemberCallId() == nil {
 		return NewErrorCallRequired(queue, attempt)
 	}
 
-	//todo
+	// todo
 	inviterId, ok := attempt.GetVariable(inviterChannelId)
 	if !ok {
 		return NewErrorVariableRequired(queue, attempt, inviterChannelId)
 	}
-	//todo
+	// todo
 	invUserId, ok := attempt.GetVariable(inviterUserId)
 	if !ok {
 		return NewErrorVariableRequired(queue, attempt, inviterUserId)
@@ -90,7 +89,7 @@ func (queue *InboundChatQueue) process(attempt *Attempt, inviterId, invUserId st
 
 	attempt.Log("wait agent")
 	if err = queue.queueManager.SetFindAgentState(attempt.Id()); err != nil {
-		//FIXME
+		// FIXME
 		panic(err.Error())
 	}
 	attempt.SetState(model.MemberStateWaitAgent)
@@ -98,11 +97,12 @@ func (queue *InboundChatQueue) process(attempt *Attempt, inviterId, invUserId st
 	var agent agent_manager.AgentObject
 	ags := attempt.On(AttemptHookDistributeAgent)
 
-	var timeSec = queue.settings.MaxWaitTime
+	timeSec := queue.settings.MaxWaitTime
 	timeout := time.NewTimer(time.Second * time.Duration(timeSec))
 
 	var conv *chat.Conversation
-	conv, err = queue.ChatManager().NewConversation(queue.domainId, *attempt.MemberCallId(), inviterId, invUserId,
+
+	conv, err = queue.ChatManager().NewConversation(queue.domainId, attempt.Id(), *attempt.MemberCallId(), inviterId, invUserId,
 		model.UnionStringMaps(attempt.ExportVariables(), queue.variables))
 	if err != nil {
 		attempt.Log(err.Error())
@@ -161,7 +161,7 @@ func (queue *InboundChatQueue) process(attempt *Attempt, inviterId, invUserId st
 				vars[model.QueueManualDistribute] = "true"
 			}
 
-			//todo close
+			// todo close
 			err = conv.InviteInternal(attempt.Context, agent.UserId(), team.InviteChatTimeout(), queue.name, vars)
 			if err != nil {
 				attempt.Log(err.Error())

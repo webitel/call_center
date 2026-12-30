@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
+	"github.com/webitel/engine/pkg/wbt/chat_manager"
 	"github.com/webitel/engine/pkg/wbt/flow"
 	"github.com/webitel/storage/pkg/sysurl"
 	"github.com/webitel/webitel-go-kit/infra/health"
@@ -207,7 +208,7 @@ func New(options ...string) (outApp *App, outErr error) {
 		return nil, err
 	}
 
-	app.chatManager = chat.NewChatManager(app.Config().DiscoverySettings.Url, app.MQ, app.Log)
+	app.chatManager = chat.NewChatManager(chat_manager.NewChatManager(app.Config().DiscoverySettings.Url), app.MQ, app.Log)
 	if err := app.chatManager.Start(); err != nil {
 		return nil, err
 	}
