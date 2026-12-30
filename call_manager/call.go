@@ -279,7 +279,9 @@ func (call *CallImpl) setRinging(e *model.CallActionRinging) {
 
 	if call.ringTimeout == nil && call.callRequest.Timeout > 0 {
 		call.ringTimeout = time.AfterFunc(time.Duration(call.callRequest.Timeout)*time.Second, func() {
-			if call.GetState() < CALL_STATE_ACCEPT {
+			// WTEL-11254: state may be CALL_STATE_DETECT_AMD before answer (AI AMD on early media),
+			// so check the answer itself rather than the state order.
+			if call.notAnswered() {
 				call.Hangup(model.CALL_HANGUP_NO_ANSWER, false, nil)
 			}
 		})
@@ -288,6 +290,13 @@ func (call *CallImpl) setRinging(e *model.CallActionRinging) {
 	call.Unlock()
 
 	call.setState(CALL_STATE_RINGING)
+}
+
+func (call *CallImpl) notAnswered() bool {
+	call.RLock()
+	defer call.RUnlock()
+
+	return call.acceptAt == 0 && call.bridgeAt == 0 && call.state != CALL_STATE_HANGUP
 }
 
 func (call *CallImpl) setProgress(e *model.CallActionProgress) {
