@@ -22,7 +22,7 @@ type App interface {
 	FlowManager() flow.FlowManager
 	ChatManager() *chat.ChatManager
 	GetCall(id string) (*model.Call, *model.AppError)
-	GetChat(id string) (*chat.Conversation, *model.AppError)
+	GetChat(id string, attemptID int64) (*chat.Conversation, *model.AppError)
 	QueueSettings() model.QueueSettings
 	NotificationHideMember(domainId int64, queueId int, memberId *int64, agentId int) *model.AppError
 	NotificationInterceptAttempt(domainId int64, queueId int, channel string, attemptId int64, skipAgentId int32) *model.AppError

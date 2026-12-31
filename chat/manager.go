@@ -23,11 +23,11 @@ type ChatManager struct {
 	log       *wlog.Logger
 }
 
-func NewChatManager(consulAddr string, mq mq.MQ, log *wlog.Logger) *ChatManager {
+func NewChatManager(api chat_manager.ChatManager, mq mq.MQ, log *wlog.Logger) *ChatManager {
 	return &ChatManager{
 		stop:    make(chan struct{}),
 		stopped: make(chan struct{}),
-		api:     chat_manager.NewChatManager(consulAddr),
+		api:     api,
 		mq:      mq,
 		chats:   model.NewLruWithParams(maxOpenedChat, "Chats", expireCacheChat, ""),
 		log: log.With(

@@ -1010,17 +1010,24 @@ func (qm *Manager) DistributeIMToQueue(_ context.Context, in *cc.IMJoinToQueueRe
 	return attempt, false, err
 }
 
-func (qm *Manager) distributeIMDestination(queueId int64, threadId string, dest IMThreadCommunication,
-	vars map[string]string, bucketId *int32, priority int, stickyAgentId *int) (*Attempt, *model.AppError) {
+func (qm *Manager) distributeIMDestination(
+	queueID int64,
+	threadID string,
+	dest IMThreadCommunication,
+	vars map[string]string,
+	bucketID *int32,
+	priority int,
+	stickyAgentID *int,
+) (*Attempt, *model.AppError) {
 	res, err := qm.store.Member().DistributeIMToQueue(
 		qm.app.GetInstanceId(),
-		queueId,
-		threadId,
+		queueID,
+		threadID,
 		dest.JSON(),
 		vars,
-		bucketId,
+		bucketID,
 		priority,
-		stickyAgentId,
+		stickyAgentID,
 	)
 	if err != nil {
 		qm.log.Error(err.Error(),
@@ -1029,7 +1036,7 @@ func (qm *Manager) distributeIMDestination(queueId int64, threadId string, dest 
 		return nil, err
 	}
 
-	return qm.startIMAttempt(res, nil, bucketId)
+	return qm.startIMAttempt(res, nil, bucketID)
 }
 
 func (qm *Manager) startIMAttempt(res *model.InboundIMQueue, agentId *int, bucketId *int32) (*Attempt, *model.AppError) {
@@ -1263,7 +1270,6 @@ func (qm *Manager) TimeoutLeavingMember(attempt *Attempt) {
 			cfg.WaitBetween,
 			cfg.PerNumbers,
 		)
-
 		if err != nil {
 			attempt.log.Error("saving member schema result", wlog.Err(err))
 			return
@@ -1312,7 +1318,6 @@ func (qm *Manager) LeavingMember(attempt *Attempt) {
 				cfg.WaitBetween,
 				cfg.PerNumbers,
 			)
-
 			if err != nil {
 				attempt.log.Error("saving draft reporting into history", wlog.Err(err))
 			}
@@ -1496,8 +1501,8 @@ func (qm *Manager) SetAttemptAbandonedWithParams(attempt *Attempt, maxAttempts u
 	}
 }
 
-func (qm *Manager) GetChat(id string) (*chat.Conversation, *model.AppError) {
-	return qm.app.GetChat(id)
+func (qm *Manager) GetChat(id string, attemptID int64) (*chat.Conversation, *model.AppError) {
+	return qm.app.GetChat(id, attemptID)
 }
 
 func (qm *Manager) closeBeforeReporting(attemptId int64, res *model.AttemptReportingResult, ccCause string, a *Attempt) (err *model.AppError) {
@@ -1516,7 +1521,7 @@ func (qm *Manager) closeBeforeReporting(attemptId int64, res *model.AttemptRepor
 	case model.QueueChannelChat:
 		var conv *chat.Conversation
 		if a != nil && a.TransferredAt() == 0 {
-			if conv, err = qm.GetChat(a.memberChannel.Id()); err == nil {
+			if conv, err = qm.GetChat(a.memberChannel.Id(), attemptId); err == nil {
 				err = conv.Reporting(false)
 			}
 		}
@@ -1558,11 +1563,11 @@ func (qm *Manager) setChannelReporting(attempt *Attempt, ccCause string, leave b
 		}
 	case model.QueueChannelChat:
 		var conv *chat.Conversation
-		if conv, err = qm.GetChat(attempt.agentChannel.Id()); err == nil {
-			err = conv.Reporting(leave)
-		} else {
+		if conv, err = qm.GetChat(attempt.agentChannel.Id(), attempt.Id()); err != nil {
 			return errNotFoundConnection
 		}
+
+		err = conv.Reporting(leave)
 	case model.QueueChannelTask:
 		var task *TaskChannel
 		if task, err = qm.getAgentTaskFromAttemptId(attempt.Id()); err == nil {
@@ -1658,7 +1663,6 @@ func (qm *Manager) ReportingAttempt(attemptId int64, result model.AttemptCallbac
 		cfg.WaitBetween,
 		cfg.PerNumbers,
 	)
-
 	if err != nil {
 		return err
 	}

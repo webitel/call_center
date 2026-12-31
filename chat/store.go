@@ -19,6 +19,19 @@ func (m *ChatManager) GetConversation(conversationId string) (*Conversation, *mo
 	return nil, ErrNotFound
 }
 
+func (m *ChatManager) GetAttemptConversation(conversationID string, attemptID int64) (*Conversation, *model.AppError) {
+	conv, err := m.GetConversation(conversationID)
+	if err != nil {
+		return nil, err
+	}
+
+	if conv.attemptID != attemptID {
+		return nil, ErrNotFound
+	}
+
+	return conv, nil
+}
+
 func (m *ChatManager) StoreConversation(chat *Conversation) {
 	if _, ok := m.chats.Get(chat.id); ok {
 		m.log.Error(fmt.Sprintf("chat [%s] exists", chat.id))

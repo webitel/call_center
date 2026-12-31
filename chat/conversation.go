@@ -42,6 +42,7 @@ var (
 
 type Conversation struct {
 	id            string
+	attemptID     int64
 	inviterId     string
 	inviterUserId string
 	DomainId      int64
@@ -62,17 +63,20 @@ type Conversation struct {
 	sync.RWMutex
 }
 
-func newConversation(cli chat_manager.Chat, domainId int64, id, inviterId, inviterUserId string, variables map[string]string,
-	log *wlog.Logger) *Conversation {
-
-	// todo
+func newConversation(
+	cli chat_manager.Chat,
+	domainID, attemptID int64,
+	id, inviterID, inviterUserID string,
+	variables map[string]string,
+	log *wlog.Logger,
+) *Conversation {
 	sess := &ChatSession{
-		inviterId:      inviterId,
-		inviterUserId:  inviterUserId,
+		inviterId:      inviterID,
+		inviterUserId:  inviterUserID,
 		UserId:         0,
 		Direction:      ChatDirectionInbound,
 		ConversationId: id,
-		ChannelId:      inviterId,
+		ChannelId:      inviterID,
 		InviteId:       "",
 		InviteAt:       0,
 		CreatedAt:      0,
@@ -85,9 +89,10 @@ func newConversation(cli chat_manager.Chat, domainId int64, id, inviterId, invit
 
 	return &Conversation{
 		id:            id,
-		inviterId:     inviterId,
-		inviterUserId: inviterUserId,
-		DomainId:      domainId,
+		attemptID:     attemptID,
+		inviterId:     inviterID,
+		inviterUserId: inviterUserID,
+		DomainId:      domainID,
 		variables:     variables,
 		sessions:      []*ChatSession{sess},
 		currentState:  ChatStateIdle,
@@ -96,18 +101,19 @@ func newConversation(cli chat_manager.Chat, domainId int64, id, inviterId, invit
 		lastMessageAt: model.GetMillis(),
 		log: log.With(
 			wlog.String("conversation_id", id),
-			wlog.Int64("domain_id", domainId),
+			wlog.Int64("domain_id", domainID),
+			wlog.Int64("attempt_id", attemptID),
 		),
 	}
 }
 
-func (cm *ChatManager) NewConversation(domainId int64, id, inviterId, inviterUserId string, variables map[string]string) (*Conversation, *model.AppError) {
+func (cm *ChatManager) NewConversation(domainID, attemptID int64, id, inviterID, inviterUserID string, variables map[string]string) (*Conversation, *model.AppError) {
 	cli, err := cm.api.Client()
 	if err != nil {
 		return nil, model.NewAppError("Chat.Inbound", "chat.inbound.app_err", nil, err.Error(), http.StatusInternalServerError)
 	}
 
-	conv := newConversation(cli, domainId, id, inviterId, inviterUserId, variables, cm.log)
+	conv := newConversation(cli, domainID, attemptID, id, inviterID, inviterUserID, variables, cm.log)
 	cm.StoreConversation(conv)
 	return conv, nil
 }
