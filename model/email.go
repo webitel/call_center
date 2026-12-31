@@ -1,0 +1,50 @@
+package model
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/pborman/uuid"
+)
+
+// EmailJoin asks to put an email-service Thread into an Inbound Email Queue;
+// EventId identifies the event in logs.
+type EmailJoin struct {
+	EventId  string
+	DomainId int64
+	ThreadId int64
+	QueueId  int32
+}
+
+// IsValid checks the call before it reaches the store; the error id names the field.
+func (j *EmailJoin) IsValid() *AppError {
+	switch {
+	case j.DomainId <= 0:
+		return emailJoinInvalid("domain_id", fmt.Sprintf("domain_id=%d", j.DomainId))
+	case j.ThreadId <= 0:
+		return emailJoinInvalid("thread_id", fmt.Sprintf("thread_id=%d", j.ThreadId))
+	case j.QueueId <= 0:
+		return emailJoinInvalid("queue_id", fmt.Sprintf("queue_id=%d", j.QueueId))
+	case !IsEmailEventId(j.EventId):
+		return emailJoinInvalid("email_event_id", "email_event_id="+j.EventId)
+	}
+
+	return nil
+}
+
+func emailJoinInvalid(field, details string) *AppError {
+	return NewAppError("EmailJoin.IsValid", "model.email_join.is_valid."+field+".app_error", nil,
+		details, http.StatusBadRequest)
+}
+
+// IsEmailEventId checks the email-service event id.
+// Only the 36-character form is accepted: uuid.Parse also takes the urn: one.
+func IsEmailEventId(s string) bool {
+	return len(s) == 36 && uuid.Parse(s) != nil
+}
+
+// EmailJoinAttempt is the attempt the Thread ended up in: the new one or the active one.
+type EmailJoinAttempt struct {
+	AttemptId int64 `db:"attempt_id"`
+	QueueId   int32 `db:"queue_id"`
+}
