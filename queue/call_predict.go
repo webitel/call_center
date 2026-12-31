@@ -239,7 +239,7 @@ func (queue *PredictCallQueue) memberEndpoint(attempt *Attempt, callerIdNumber s
 		return gw.Endpoint(attempt.Destination()), gw.Variables()
 	}
 
-	contact, err := queue.queueManager.app.IMClient().GetVoipContact(attempt.Context, queue.DomainId(), attempt.Destination(), callerIdNumber)
+	contact, err := queue.queueManager.app.IMClient().GetVoipContact(attempt.Context, queue.DomainId(), attempt.Destination(), callerIdNumber, attempt.resource.AppId())
 	switch {
 	case err != nil:
 		attempt.Log("resolve im contact " + attempt.Destination() + ": " + err.Error())

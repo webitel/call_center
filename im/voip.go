@@ -35,9 +35,10 @@ func (cm *Client) startVoip() {
 }
 
 // GetVoipContact resolves the IM contact (id) to call over SIP ; nil - not found.
+// app is the Mobile Voice SDK application (client_id) the caller [from] calls VIA ; empty - not set.
 // from is the IM contact id of the caller ([bot] or [webitel] user), e.g. the display number of the resource ;
 // empty - the call center itself is the caller.
-func (cm *Client) GetVoipContact(ctx context.Context, domainId int64, id, from string) (*model.ImVoipContact, error) {
+func (cm *Client) GetVoipContact(ctx context.Context, domainId int64, id, from, app string) (*model.ImVoipContact, error) {
 	if cm.voip == nil {
 		return nil, fmt.Errorf("im voip service is not started")
 	}
@@ -46,7 +47,7 @@ func (cm *Client) GetVoipContact(ctx context.Context, domainId int64, id, from s
 		Size: 1,
 		Dc:   domainId,
 		Id:   []string{id},
-		From: voipCaller(from),
+		From: voipCaller(from, app),
 	})
 	if err != nil {
 		return nil, err
@@ -79,9 +80,15 @@ func (cm *Client) GetVoipContact(ctx context.Context, domainId int64, id, from s
 	return contact, nil
 }
 
-func voipCaller(from string) *v.InputPeer {
+// voipCaller is the caller of the contact: with the app - the IM end-User VIA that App,
+// otherwise the IM contact ([bot] or [webitel] user).
+func voipCaller(from, app string) *v.InputPeer {
 	if from == "" {
 		return nil
+	}
+
+	if app != "" {
+		return &v.InputPeer{Kind: &v.InputPeer_User{User: &v.InputUser{Id: from, App: app}}}
 	}
 
 	return &v.InputPeer{Kind: &v.InputPeer_Id{Id: from}}

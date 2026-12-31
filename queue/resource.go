@@ -29,6 +29,8 @@ type ResourceObject interface {
 	Gateway() *model.SipGateway
 	// IsApp: the resource calls the Mobile Voice SDK application (IM contact), Gateway() is empty.
 	IsApp() bool
+	// AppId is the Mobile Voice SDK application (client_id) of the [app] resource ; empty - not set.
+	AppId() string
 	Log() *wlog.Logger
 	SetSuccessivelyErrors(se uint16)
 }
@@ -55,6 +57,7 @@ type Resource struct {
 	emailProfileId        *int
 	gateway               model.SipGateway
 	app                   bool
+	appId                 string
 	log                   *wlog.Logger
 	sync.RWMutex
 }
@@ -72,6 +75,7 @@ func NewResource(config *model.OutboundResource, gw model.SipGateway, log *wlog.
 		displayNumbers:        config.DisplayNumbers,
 		gateway:               gw,
 		app:                   config.IsApp(),
+		appId:                 config.Parameters.App,
 		log: log.With(
 			wlog.String("scope", "resource"),
 			wlog.Int("resource_id", config.Id),
@@ -133,6 +137,10 @@ func (r *Resource) SetSuccessivelyErrors(se uint16) {
 
 func (r *Resource) IsApp() bool {
 	return r.app
+}
+
+func (r *Resource) AppId() string {
+	return r.appId
 }
 
 func (r *Resource) Variables() map[string]string {
