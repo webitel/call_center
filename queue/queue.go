@@ -13,6 +13,12 @@ import (
 	"github.com/webitel/call_center/model"
 )
 
+const (
+	queueTypeInboundStr     = "inbound"
+	queueTypePredictiveStr  = "predictive"
+	queueTypeProgressiveStr = "progressive"
+)
+
 type QueueObject interface {
 	Name() string
 	IsExpire(int64) bool
@@ -299,15 +305,15 @@ func (queue *BaseQueue) TypeName() string {
 	case model.QueueTypeOfflineCall:
 		return "offline"
 	case model.QueueTypeInboundCall:
-		return "inbound"
+		return queueTypeInboundStr
 	case model.QueueTypeIVRCall:
 		return "ivr"
 	case model.QueueTypePreviewCall:
 		return "preview"
 	case model.QueueTypeProgressiveCall:
-		return "progressive"
+		return queueTypeProgressiveStr
 	case model.QueueTypePredictCall:
-		return "predictive"
+		return queueTypePredictiveStr
 	case model.QueueTypeInboundChat:
 		return "inbound chat"
 	case model.QueueTypeAgentTask:
@@ -488,4 +494,13 @@ func (queue *BaseQueue) RingtoneUri() string {
 	}
 
 	return ""
+}
+
+func isQueueHoldingCaller(qt string) bool {
+	switch qt {
+	case queueTypeInboundStr, queueTypePredictiveStr, queueTypeProgressiveStr:
+		return true
+	default:
+		return false
+	}
 }

@@ -240,7 +240,7 @@ func (tm *agentTeam) SetWrap(queue QueueObject, attempt *Attempt, agent agent_ma
 
 func (tm *agentTeam) Reporting(queue QueueObject, attempt *Attempt, agent agent_manager.AgentObject, agentSendReporting, transfer bool) {
 	if queue.Manager().waitChannelClose && attempt.Callback() != nil {
-		if err := queue.Manager().ReportingAttempt(attempt.Id(), *attempt.Callback(), true, false); err != nil {
+		if err := queue.Manager().ReportingAttempt(attempt.Id(), *attempt.Callback(), true, false, false); err != nil {
 			attempt.log.Error("reporting", wlog.Err(err))
 		}
 		return
