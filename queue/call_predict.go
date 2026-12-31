@@ -255,6 +255,8 @@ func (queue *PredictCallQueue) memberEndpoint(attempt *Attempt, callerIdNumber s
 	vars := map[string]string{
 		"sip_h_X-Webitel-Direction": "internal",
 		"sip_h_X-Webitel-Domain-Id": fmt.Sprintf("%d", queue.DomainId()),
+		// From host: the IM contacts realm, not the media server address
+		"sip_invite_domain": contact.Realm,
 	}
 	for k, v := range contact.Variables {
 		vars[k] = v
