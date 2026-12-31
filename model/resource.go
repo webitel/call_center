@@ -30,6 +30,9 @@ type OutboundResourceParameters struct {
 	SipCidType       string `json:"cid_type" db:"-"`
 	IgnoreEarlyMedia string `json:"ignore_early_media" db:"-"`
 	Type             string `json:"type" db:"-"`
+	// App is the Mobile Voice SDK application (client_id) of the [app] resource ;
+	// its display number is the IM contact of the caller.
+	App string `json:"app" db:"-"`
 }
 
 type OutboundResource struct {
