@@ -109,7 +109,7 @@ func (s SqlQueueStore) UserIds(queueId int, skipAgentId int) (model.Int64Array, 
 from call_center.cc_queue q
     inner join call_center.cc_agent a on a.domain_id = q.domain_id
     inner join call_center.cc_queue_skill qs on qs.queue_id = q.id and qs.enabled
-    inner join call_center.cc_skill_in_agent sia on sia.agent_id = a.id and sia.enabled
+    inner join call_center.cc_skill_in_agent_effective sia on sia.agent_id = a.id and sia.enabled
 where q.id = :QueueId
 	and a.id != :SkipAgentId
     and (q.team_id isnull or a.team_id = q.team_id)
